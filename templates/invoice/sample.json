@@ -2,16 +2,28 @@
   "invoice_number": "INV-0001",
   "issue_date": "2027-01-05",
   "due_date": "2027-02-04",
-  "seller_name": "Example Studio",
-  "seller_address": "1 Sample Street\nExample City 10000",
-  "customer_name": "Sample Customer Ltd",
-  "customer_address": "99 Placeholder Road\nTest Town 20000",
+  "seller_name": "Studio Contoh",
+  "seller_address": "Jalan Contoh No. 1\nKota Contoh 10000",
+  "customer_name": "PT Pelanggan Contoh",
+  "customer_address": "Jalan Percobaan No. 99\nKota Percobaan 20000",
   "currency": "IDR",
   "items": [
-    { "description": "Website design", "quantity": 1, "unit_price": 9000000 },
-    { "description": "Document template setup", "quantity": 3, "unit_price": 1000000 },
-    { "description": "Support, per hour", "quantity": 2.5, "unit_price": 250000 }
+    {
+      "description": "Desain website",
+      "quantity": 1,
+      "unit_price": 9000000
+    },
+    {
+      "description": "Pembuatan template dokumen",
+      "quantity": 3,
+      "unit_price": 1000000
+    },
+    {
+      "description": "Bantuan teknis, per jam",
+      "quantity": 2.5,
+      "unit_price": 250000
+    }
   ],
   "tax_rate": 11,
-  "notes": "Please pay by bank transfer.\nThank you for your business."
+  "notes": "Mohon bayar lewat transfer bank.\nTerima kasih atas kerja samanya."
 }

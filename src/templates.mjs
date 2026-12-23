@@ -104,8 +104,15 @@ function check(schema, data) {
 
 function fillIn(docx, schema, data) {
   check(schema, data);
+  const values = prepare(data, schema);
+  for (const [name, { subtract }] of Object.entries(schema.calculated ?? {})) {
+    if (subtract && values[name] === undefined) {
+      const field = subtract.findLast((part) => part in schema.properties) ?? name;
+      throw new InvalidDataError([{ field, code: 'tooMuch', message: `is more than ${subtract[0]}` }]);
+    }
+  }
   const doc = openTemplate(docx);
-  doc.render(prepare(data, schema));
+  doc.render(values);
   return doc.toBuffer();
 }
 

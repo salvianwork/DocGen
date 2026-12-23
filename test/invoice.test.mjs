@@ -11,13 +11,13 @@ const xml = async (data) => new PizZip(await fillTemplate('invoice', data)).file
 test('fills every placeholder and keeps the formatting', async () => {
   const out = await xml(sample);
   assert.doesNotMatch(out, /[{}]/);
-  assert.match(out, /<w:b\/>(?:(?!<\/w:r>).)*Sample Customer Ltd/);
+  assert.match(out, /<w:b\/>(?:(?!<\/w:r>).)*PT Pelanggan Contoh/);
   for (const item of sample.items) assert.ok(out.includes(item.description));
 });
 
 test('leaves out the Notes section when there are no notes', async () => {
   const { notes, ...data } = sample;
-  assert.ok(!(await xml(data)).includes('>Notes<'));
+  assert.ok(!(await xml(data)).includes('>Catatan<'));
 });
 
 test('treats special characters as text', async () => {
@@ -73,7 +73,27 @@ test('explains wrong dates, numbers and choices', async () => {
 
 test('leaves out the tax row without tax', async () => {
   const { tax_rate, ...untaxed } = sample;
-  assert.ok((await xml(sample)).includes('Tax (11%)'));
-  assert.ok(!(await xml(untaxed)).includes('Tax ('));
-  assert.ok(!(await xml({ ...sample, tax_rate: 0 })).includes('Tax ('));
+  assert.ok((await xml(sample)).includes('Pajak (11%)'));
+  assert.ok(!(await xml(untaxed)).includes('Pajak ('));
+  assert.ok(!(await xml({ ...sample, tax_rate: 0 })).includes('Pajak ('));
+});
+
+test('shows discount, shipping and included tax only when they are used', async () => {
+  const labels = ['Diskon (10%)', 'Potongan harga', 'Ongkos kirim', 'Termasuk pajak (11%)'];
+  const plain = await xml(sample);
+  const full = await xml({ ...sample, discount_rate: 10, discount_amount: 62500, shipping: 50000, tax_included: true });
+  for (const label of labels) {
+    assert.ok(!plain.includes(label), label);
+    assert.ok(full.includes(label), label);
+  }
+  assert.ok(!full.includes('>Pajak (11%)'));
+  assert.doesNotMatch(full, /[{}]/);
+});
+
+test('refuses to take off more than the subtotal', async () => {
+  await assert.rejects(
+    fillTemplate('invoice', { ...sample, discount_rate: 50, discount_amount: 6312501 }),
+    (error) => error.problems[0].field === 'discount_amount' && error.problems[0].code === 'tooMuch',
+  );
+  assert.ok(await xml({ ...sample, discount_rate: 50, discount_amount: 6312500 }));
 });

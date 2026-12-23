@@ -78,6 +78,7 @@ const PROBLEMS: Record<string, string> = {
   minimum: 'terlalu kecil',
   exclusiveMinimum: 'harus lebih dari 0',
   maximum: 'terlalu besar',
+  tooMuch: 'lebih besar dari yang bisa dipotong',
   maxDecimals: 'terlalu banyak angka di belakang koma',
   maxLength: 'terlalu panjang',
   minItems: 'terlalu sedikit isinya',

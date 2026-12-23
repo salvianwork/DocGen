@@ -95,6 +95,32 @@ function InputField({ field, path, value, problem, onChange }: {
   );
 }
 
+function CheckField({ field, path, value, problem, onChange }: {
+  field: Field;
+  path: string;
+  value: unknown;
+  problem?: Problem;
+  onChange: (value: boolean) => void;
+}) {
+  const id = inputId(path);
+  return (
+    <div className="field wide">
+      <label className="check" htmlFor={id}>
+        <input
+          type="checkbox"
+          id={id}
+          checked={value === true}
+          aria-describedby={field.hint && `${id}-hint`}
+          onChange={(event) => onChange(event.target.checked)}
+        />
+        {field.label}
+      </label>
+      {field.hint && <p className="hint" id={`${id}-hint`}>{field.hint}</p>}
+      {problem && <p className="problem">Kolom ini {problemText(problem)}.</p>}
+    </div>
+  );
+}
+
 function CalculatedField({ field, path, value }: { field: Field; path: string; value: unknown }) {
   const id = inputId(path);
   return (
@@ -162,6 +188,7 @@ export function Fields({ fields, data, results, problems, onChange, prefix = '' 
         const path = prefix + field.name;
         const set = (value: unknown) => onChange({ ...data, [field.name]: value });
         if (field.kind === 'calculated') {
+          if (field.conditional && !results[field.name]) return null;
           return <CalculatedField key={path} field={field} path={path} value={results[field.name]} />;
         }
         if (field.kind === 'list') {
@@ -176,8 +203,9 @@ export function Fields({ fields, data, results, problems, onChange, prefix = '' 
             />
           );
         }
+        const SingleField = field.kind === 'check' ? CheckField : InputField;
         return (
-          <InputField
+          <SingleField
             key={path}
             field={field}
             path={path}
