@@ -50,12 +50,31 @@ function resolve(schema, root) {
 
 const OPERATIONS = {
   multiply: ([a, b], values) => values[a] && values[b] && multiply(values[a], values[b]),
-  add: (names, values) => names.every((n) => values[n])
-    ? names.map((n) => values[n]).reduce(add)
-    : undefined,
+  // Only the first value has to be there. Without the others, nothing is added or taken off.
+  add: ([first, ...others], values) => values[first]
+    && others.reduce((total, name) => add(total, values[name] ?? ZERO), values[first]),
+  // Gives nothing when more is taken off than there is.
+  subtract: ([first, ...others], values) => {
+    if (!values[first]) return undefined;
+    const off = others.reduce((total, name) => add(total, values[name] ?? ZERO), ZERO);
+    const left = add(values[first], { ...off, units: -off.units });
+    return left.units < 0n ? undefined : left;
+  },
   // A missing rate means that nothing is charged.
   percentOf: ([rate, base], values) => values[base]
     && multiply(multiply(values[rate] ?? ZERO, values[base]), { units: 1n, scale: 2 }),
+  // The part of an amount that is tax, when the amount already includes it.
+  includedPercent: ([rate, total], values) => {
+    if (!values[total]) return undefined;
+    const { units, scale } = values[rate] ?? ZERO;
+    const divisor = 100n * 10n ** BigInt(scale) + units;
+    // Enough decimals for the rounding that follows.
+    const extra = 6;
+    return {
+      units: (values[total].units * units * 10n ** BigInt(extra)) / divisor,
+      scale: values[total].scale + extra,
+    };
+  },
   sum: (path, values) => {
     const [list, column] = path.split('.');
     const amounts = (values[list] ?? []).map((entry) => entry[column]).filter(Boolean);
@@ -82,6 +101,8 @@ export function prepare(data, schema, { locale = schema.locale ?? 'en-GB' } = {}
   }).format(toText(decimal));
 
   function text(value, property) {
+    // Decides whether a {#name} part is shown.
+    if (typeof value === 'boolean') return value;
     const decimal = toDecimal(value);
     if (decimal) return number(decimal, property.money ? moneyDecimals : 0);
     if (property.format === 'date' && isDate(value)) {
@@ -109,10 +130,11 @@ export function prepare(data, schema, { locale = schema.locale ?? 'en-GB' } = {}
       }
     }
     for (const [name, rule] of Object.entries(objectSchema.calculated ?? {})) {
+      if ((rule.if && object?.[rule.if] !== true) || (rule.unless && object?.[rule.unless] === true)) continue;
       const result = apply(rule, values);
       if (!result) continue;
       values[name] = round(result, moneyDecimals);
-      printed[name] = number(values[name], moneyDecimals);
+      printed[name] = values[name].units === 0n && rule.hideZero ? '' : number(values[name], moneyDecimals);
     }
     return { printed, values };
   }

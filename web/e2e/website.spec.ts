@@ -37,6 +37,16 @@ test('fills in the form, previews the PDF and downloads it', async ({ page }) =>
   await expect(page.getByLabel('Jumlah pajak')).toHaveText('6.562.500');
   await expect(page.getByLabel('Total', { exact: true })).toHaveText('72.187.500');
 
+  await page.getByLabel('Diskon (%)').fill('20');
+  await page.getByLabel('Potongan harga').fill('600000');
+  await page.getByLabel('Ongkos kirim').fill('100000');
+  await expect(page.getByLabel('Jumlah diskon')).toHaveText('13.125.000');
+  await expect(page.getByLabel('Total', { exact: true })).toHaveText('57.200.000');
+  await page.getByLabel('Harga sudah termasuk pajak').check();
+  await expect(page.getByLabel('Total', { exact: true })).toHaveText('52.000.000');
+  await expect(page.getByLabel('Pajak di dalam total')).toHaveText('4.727.273');
+  await expect(page.getByLabel('Jumlah pajak')).toHaveCount(0);
+
   await page.getByRole('button', { name: 'Buat PDF' }).click();
   await expect(page.getByText('PDF Anda sudah siap.')).toBeVisible();
 const preview = page.getByRole('region', { name: 'Pratinjau PDF' });

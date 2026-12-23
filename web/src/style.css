@@ -50,7 +50,7 @@ code { font: 14px/1.5 ui-monospace, Consolas, monospace; overflow-wrap: anywhere
 .choices .choices { margin: 8px 0 0 20px; }
 .choice { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 150px) auto; align-items: center; gap: 12px; }
 .choice label { margin: 0; overflow-wrap: anywhere; }
-.choice .check { display: flex; align-items: center; gap: 6px; min-height: 44px; font-weight: 400; }
+.check { display: flex; align-items: center; gap: 6px; min-height: 44px; font-weight: 400; }
 .check input { width: 20px; min-height: 20px; }
 
 .fields { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }

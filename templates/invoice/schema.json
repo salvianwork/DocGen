@@ -1,8 +1,8 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Invoice",
-  "description": "Send dates as YYYY-MM-DD and numbers without separators. DocGen calculates amount, subtotal, tax and total.",
-  "locale": "en-GB",
+  "description": "Send dates as YYYY-MM-DD and numbers without separators. DocGen calculates the amounts, discount, tax and total. Tax is charged after discounts and on shipping.",
+  "locale": "id-ID",
   "type": "object",
   "additionalProperties": false,
   "required": ["invoice_number", "issue_date", "due_date", "seller_name", "seller_address", "customer_name", "customer_address", "currency", "items"],
@@ -39,6 +39,34 @@
         }
       }
     },
+    "discount_rate": {
+      "title": "Diskon (%)",
+      "description": "Dihitung dari subtotal.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100,
+      "hideZero": true,
+      "maxDecimals": 4
+    },
+    "discount_amount": {
+      "title": "Potongan harga",
+      "description": "Jumlah uang, bukan persen. Boleh diisi bersama diskon.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1000000000000,
+      "hideZero": true,
+      "maxDecimals": 4,
+      "money": true
+    },
+    "shipping": {
+      "title": "Ongkos kirim",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1000000000000,
+      "hideZero": true,
+      "maxDecimals": 4,
+      "money": true
+    },
     "tax_rate": {
       "title": "Pajak (%)",
       "description": "Isi 11 untuk 11%. Kosongkan kalau tanpa pajak.",
@@ -48,12 +76,21 @@
       "hideZero": true,
       "maxDecimals": 4
     },
+    "tax_included": {
+      "title": "Harga sudah termasuk pajak",
+      "description": "Kalau dicentang, pajak tidak ditambahkan lagi ke total.",
+      "type": "boolean"
+    },
     "notes": { "title": "Catatan", "$ref": "#/definitions/block", "description": "Bagian catatan tidak ditampilkan di PDF kalau ini kosong." }
   },
   "calculated": {
     "subtotal": { "title": "Subtotal", "sum": "items.amount" },
-    "tax": { "title": "Jumlah pajak", "percentOf": ["tax_rate", "subtotal"] },
-    "total": { "title": "Total", "add": ["subtotal", "tax"] }
+    "discount": { "title": "Jumlah diskon", "percentOf": ["discount_rate", "subtotal"], "hideZero": true },
+    "net": { "subtract": ["subtotal", "discount", "discount_amount"], "hidden": true },
+    "taxable": { "add": ["net", "shipping"], "hidden": true },
+    "tax": { "title": "Jumlah pajak", "percentOf": ["tax_rate", "taxable"], "unless": "tax_included", "hideZero": true },
+    "included_tax": { "title": "Pajak di dalam total", "includedPercent": ["tax_rate", "taxable"], "if": "tax_included", "hideZero": true },
+    "total": { "title": "Total", "add": ["taxable", "tax"] }
   },
   "definitions": {
     "line": { "type": "string", "pattern": "\\S", "maxLength": 200 },

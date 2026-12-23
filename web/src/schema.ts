@@ -8,7 +8,7 @@ export interface Schema {
   $ref?: string;
   required?: string[];
   properties?: Record<string, Schema>;
-  calculated?: Record<string, { title?: string }>;
+  calculated?: Record<string, { title?: string; hidden?: boolean; if?: string; unless?: string }>;
   items?: Schema;
   definitions?: Record<string, Schema>;
   enum?: string[];
@@ -18,7 +18,7 @@ export interface Schema {
   maxLength?: number;
 }
 
-export type FieldKind = 'line' | 'block' | 'number' | 'date' | 'choice' | 'list' | 'calculated';
+export type FieldKind = 'line' | 'block' | 'number' | 'date' | 'choice' | 'check' | 'list' | 'calculated';
 
 export interface Field {
   name: string;
@@ -26,6 +26,8 @@ export interface Field {
   kind: FieldKind;
   hint?: string;
   required: boolean;
+  /** Calculated only in some cases, so it is shown only when there is a value. */
+  conditional?: boolean;
   initial?: unknown;
   /** For a choice. */
   options: string[];
@@ -55,6 +57,7 @@ function resolve(schema: Schema, root: Schema): Schema {
 function kindOf(property: Schema): FieldKind {
   if (property.type === 'array') return 'list';
   if (property.type === 'number' || property.type === 'integer') return 'number';
+  if (property.type === 'boolean') return 'check';
   if (property.enum) return 'choice';
   if (property.format === 'date') return 'date';
   return (property.maxLength ?? 0) > LONG_TEXT ? 'block' : 'line';
@@ -75,11 +78,12 @@ export function fieldsOf(schema: Schema, root: Schema = schema): Field[] {
       maxItems: property.maxItems ?? Infinity,
     };
   });
-  const calculated = Object.entries(schema.calculated ?? {}).map(([name, rule]): Field => ({
+  const calculated = Object.entries(schema.calculated ?? {}).filter(([, rule]) => !rule.hidden).map(([name, rule]): Field => ({
     name,
     label: rule.title ?? labelFrom(name),
     kind: 'calculated',
     required: true,
+    conditional: Boolean(rule.if || rule.unless),
     options: [],
     columns: [],
     maxItems: 0,

@@ -93,10 +93,11 @@ The website builds its form from `schema.json`. A field can be:
 | In the schema | In the form | Printed as |
 | --- | --- | --- |
 | `"type": "string"` | Text. A `maxLength` above 200 gives a larger box | As sent |
-| `"format": "date"` | Calendar. The API takes `2027-01-31` | 31 January 2027 |
+| `"format": "date"` | Calendar. The API takes `2027-01-31` | 31 Januari 2027 |
 | `"enum": [...]` | List of choices. `default` is chosen at first | As sent |
-| `"type": "number"` | Number. `maxDecimals` limits the decimals | 1,250.5 |
+| `"type": "number"` | Number. `maxDecimals` limits the decimals | 1.250,5 |
 | `"type": "number", "money": true` | Number | With the decimals of the `currency` field |
+| `"type": "boolean"` | Checkbox | Nothing. Use `{#name}` … `{/name}` |
 | `"type": "array"` | Rows that can be added and removed | A table row each |
 
 `title` sets the label. `locale` sets how the document writes dates and numbers, such as `en-GB` or `id-ID`.
@@ -111,7 +112,17 @@ The website builds its form from `schema.json`. A field can be:
 }
 ```
 
-There is also `"multiply": ["quantity", "unit_price"]`. The website and the API share this code, in `shared/prepare.mjs`.
+The other rules:
+
+| Rule | Result |
+| --- | --- |
+| `"multiply": ["quantity", "unit_price"]` | One times the other |
+| `"subtract": ["subtotal", "discount"]` | The first minus the others. DocGen refuses the data if that is less than 0 |
+| `"includedPercent": ["tax_rate", "total"]` | The tax inside an amount that already includes it |
+
+In `add` and `subtract`, only the first value has to be there. A rule can also have `"if"` or `"unless"` with the name of a checkbox, `"hideZero": true` to print nothing for 0, and `"hidden": true` to keep it out of the form.
+
+The invoice takes discounts off the subtotal, adds shipping, and charges tax on the result. With `tax_included`, the total stays the same and the invoice shows how much of it is tax. The website and the API share this code, in `shared/prepare.mjs`.
 
 Placeholders take the formatting they have in Word:
 
