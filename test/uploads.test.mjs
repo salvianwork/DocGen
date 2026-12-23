@@ -198,6 +198,10 @@ test('edits a built-in template and goes back to the original', async (t) => {
   const original = (await call('GET', url)).rawPayload;
   const withText = (text) => edited(original, '</w:p>', `<w:r><w:t>${text}</w:t></w:r></w:p>`);
 
+  // The form has everything that the original prints.
+  assert.equal((await call('PUT', url, { docx: original.toString('base64') })).statusCode, 204);
+  assert.equal((await call('DELETE', url)).statusCode, 204);
+
   // A column has no value outside its list, and the form has no "warna".
   const refused = await call('PUT', url, { docx: withText('{warna} {quantity}') });
   assert.deepEqual(refused.json().error.problems, [

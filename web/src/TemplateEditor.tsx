@@ -170,7 +170,8 @@ function InsertField({ template, onInsert }: { template: Template; onInsert: (te
   return (
     <select aria-label="Sisipkan penanda" value="" onChange={(event) => onInsert(event.target.value)}>
       <option value="" disabled>Sisipkan penanda…</option>
-      {fields.filter((f) => f.kind !== 'list').map((f) => option(f.name, f.label))}
+      {/* A yes or no shows or hides a part, and prints nothing itself. */}
+      {fields.filter((f) => f.kind !== 'list' && f.kind !== 'check').map((f) => option(f.name, f.label))}
       {fields.filter((f) => f.kind === 'list').map((list) => (
         <optgroup key={list.name} label={`Baris ${list.label.toLowerCase()}`}>
           {list.columns.map((c) => option(c.name, c.label))}
