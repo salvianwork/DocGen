@@ -1,51 +1,98 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ApiError, createPdf, getTemplates, type Problem, type Template } from './api';
+import {
+  ApiError, createPdf, getSession, getTemplates, logOut, problemText,
+  type Problem, type Session, type Template,
+} from './api';
 import { Fields, inputId } from './DataForm';
+import { Login } from './Login';
 import { emptyData, fieldsOf, nameOf, withoutBlanks, type Data } from './schema';
 
 type Mode = 'form' | 'json';
 
 const errorText = (error: unknown) =>
-  error instanceof ApiError ? error.message : 'Something went wrong. Try again.';
+  error instanceof ApiError ? error.message : 'Terjadi kesalahan. Coba lagi.';
 
 function parseData(text: string): Data {
   let value: unknown;
   try {
     value = JSON.parse(text);
   } catch (error) {
-    throw new ApiError(`This is not valid JSON. ${(error as Error).message}`);
+    throw new ApiError(`JSON ini tidak valid. ${(error as Error).message}`);
   }
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    throw new ApiError('The JSON must be an object, such as {"invoice_number": "INV-0001"}.');
+    throw new ApiError('JSON harus berupa objek, misalnya {"invoice_number": "INV-0001"}.');
   }
   return value as Data;
 }
 
 export function App() {
   const [templates, setTemplates] = useState<Template[]>();
+  const [session, setSession] = useState<Session>();
+  const [notice, setNotice] = useState('');
   const [loadError, setLoadError] = useState('');
 
-  const load = () => {
+  async function load() {
     setLoadError('');
-    getTemplates().then(setTemplates, (error: unknown) => setLoadError(errorText(error)));
-  };
-  useEffect(load, []);
+    try {
+      const current = await getSession();
+      if (current.loggedIn) setTemplates(await getTemplates());
+      setSession(current);
+    } catch (error) {
+      setLoadError(errorText(error));
+    }
+  }
+  useEffect(() => { void load(); }, []);
 
+  async function leave() {
+    try {
+      await logOut();
+    } catch (error) {
+      setLoadError(errorText(error));
+      return;
+    }
+    // Reloading also removes the data and the PDF from this tab.
+    window.location.reload();
+  }
+
+  const loggedOut = session?.loggedIn === false;
   return (
     <>
-      <header><h1>DocGen</h1><p>Fill in the data, get a PDF.</p></header>
-      {templates?.length ? <Workspace templates={templates} /> : (
-        <main className="message">
-          {loadError ? (
-            <div role="alert"><p>{loadError}</p><button type="button" onClick={load}>Try again</button></div>
-          ) : <p>{templates ? 'There are no templates yet.' : 'Loading templates…'}</p>}
-        </main>
+      <header>
+        <h1>DocGen</h1>
+        <p>Isi data, dapatkan PDF.</p>
+        {session?.loginRequired && !loggedOut && (
+          <button type="button" className="plain" onClick={() => void leave()}>Keluar</button>
+        )}
+      </header>
+      {loadError && (
+        <div className="message" role="alert">
+          <p>{loadError}</p>
+          <button type="button" onClick={() => void load()}>Coba lagi</button>
+        </div>
+      )}
+      {loggedOut && !loadError && <Login notice={notice} onDone={() => void load()} />}
+      {/* Hidden, not removed, while logging in again, so that the data stays. */}
+      {templates?.length ? (
+        <div hidden={loggedOut}>
+          <Workspace
+            templates={templates}
+            onLoginNeeded={(message) => {
+              setNotice(message);
+              setSession({ loginRequired: true, loggedIn: false });
+            }}
+          />
+        </div>
+      ) : !loadError && !loggedOut && (
+        <main className="message"><p>{templates ? 'Belum ada template.' : 'Memuat template…'}</p></main>
       )}
     </>
   );
 }
 
-function Workspace({ templates }: { templates: Template[] }) {
+function Workspace({ templates, onLoginNeeded }: {
+  templates: Template[];
+  onLoginNeeded: (message: string) => void;
+}) {
   const [name, setName] = useState(templates[0]!.name);
   const template = templates.find((t) => t.name === name)!;
   const fields = useMemo(() => fieldsOf(template.schema), [template]);
@@ -115,6 +162,10 @@ function Workspace({ templates }: { templates: Template[] }) {
       if (window.matchMedia('(max-width: 900px)').matches) previewRef.current?.scrollIntoView();
     } catch (problem) {
       if (controller.signal.aborted) return;
+      if (problem instanceof ApiError && problem.code === 'login_needed') {
+        onLoginNeeded(problem.message);
+        return;
+      }
       setProblems(problem instanceof ApiError ? problem.problems : []);
       setError(errorText(problem));
     } finally {
@@ -126,27 +177,27 @@ function Workspace({ templates }: { templates: Template[] }) {
     <main className="workspace">
       <form
         noValidate
-        aria-label="Document data"
+        aria-label="Data dokumen"
         onSubmit={(event) => { event.preventDefault(); if (!busy) void generate(); }}
       >
         <div className="toolbar">
           <div className="field">
-            <label htmlFor="template">Document</label>
+            <label htmlFor="template">Dokumen</label>
             <select id="template" value={name} onChange={(event) => changeTemplate(event.target.value)}>
               {templates.map((t) => <option key={t.name} value={t.name}>{t.title}</option>)}
             </select>
           </div>
-          <div className="modes" role="group" aria-label="How to enter the data">
+          <div className="modes" role="group" aria-label="Cara mengisi data">
             <button type="button" aria-pressed={mode === 'form'} onClick={() => changeMode('form')}>Form</button>
             <button type="button" aria-pressed={mode === 'json'} onClick={() => changeMode('json')}>JSON</button>
           </div>
         </div>
         <div className="quick">
           <button type="button" className="plain" onClick={() => { clearErrors(); show(template.sample); }}>
-            Fill with sample data
+            Isi dengan data contoh
           </button>
           <button type="button" className="plain" onClick={() => { clearErrors(); show(emptyData(fields)); }}>
-            Clear all
+            Kosongkan
           </button>
         </div>
 
@@ -161,7 +212,7 @@ function Workspace({ templates }: { templates: Template[] }) {
                       <button type="button" className="plain" onClick={() => document.getElementById(inputId(p.field))?.focus()}>
                         {nameOf(p.field, fields)}
                       </button>
-                    ) : <strong>{nameOf(p.field, fields)}</strong>} {p.message}
+                    ) : <strong>{nameOf(p.field, fields)}</strong>} {problemText(p)}
                   </li>
                 ))}
               </ul>
@@ -178,7 +229,7 @@ function Workspace({ templates }: { templates: Template[] }) {
           />
         ) : (
           <div className="field">
-            <label htmlFor="json">Data as JSON</label>
+            <label htmlFor="json">Data dalam JSON</label>
             <textarea
               id="json"
               className="code"
@@ -192,26 +243,26 @@ function Workspace({ templates }: { templates: Template[] }) {
 
         <div className="submit">
           <button type="submit" className="primary" aria-disabled={busy}>
-            {busy ? 'Making the PDF…' : 'Make the PDF'}
+            {busy ? 'Sedang membuat PDF…' : 'Buat PDF'}
           </button>
         </div>
       </form>
 
-      <section className="preview" aria-label="Preview" ref={previewRef}>
+      <section className="preview" aria-label="Pratinjau" ref={previewRef}>
         {pdf ? (
           <>
             <div className="actions">
-              <p role="status">{outdated ? 'The data has changed. Make the PDF again to update it.' : 'Your PDF is ready.'}</p>
-              <a className="button" href={pdf.url} target="_blank" rel="noreferrer">Open</a>
-              <a className="button primary" href={pdf.url} download={pdf.fileName}>Download</a>
+              <p role="status">{outdated ? 'Data sudah berubah. Buat PDF lagi untuk memperbaruinya.' : 'PDF Anda sudah siap.'}</p>
+              <a className="button" href={pdf.url} target="_blank" rel="noreferrer">Buka</a>
+              <a className="button primary" href={pdf.url} download={pdf.fileName}>Unduh</a>
             </div>
-            <iframe title="PDF preview" src={`${pdf.url}#navpanes=0&view=FitH`} />
+            <iframe title="Pratinjau PDF" src={`${pdf.url}#navpanes=0&view=FitH`} />
           </>
         ) : (
           <div className="empty">
             <div className="sheet" aria-hidden="true"><i /><i /><i /><i /><i /></div>
-            <p>Your PDF will show here.</p>
-            <p className="hint">DocGen does not keep it, so download it before you leave.</p>
+            <p>PDF Anda akan tampil di sini.</p>
+            <p className="hint">DocGen tidak menyimpannya, jadi unduh dulu sebelum menutup halaman.</p>
           </div>
         )}
       </section>

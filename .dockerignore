@@ -4,3 +4,4 @@ web/test-results
 .git
 test
 *.pdf
+.env

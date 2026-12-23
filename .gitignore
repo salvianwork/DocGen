@@ -4,3 +4,4 @@ request.json
 fonts.txt
 web/dist/
 web/test-results/
+.env

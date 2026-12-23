@@ -6,15 +6,16 @@
   "additionalProperties": false,
   "required": ["invoice_number", "issue_date", "due_date", "seller_name", "seller_address", "customer_name", "customer_address", "currency", "items", "subtotal", "tax_label", "tax", "total"],
   "properties": {
-    "invoice_number": { "$ref": "#/definitions/line" },
-    "issue_date": { "$ref": "#/definitions/line" },
-    "due_date": { "$ref": "#/definitions/line" },
-    "seller_name": { "$ref": "#/definitions/line" },
-    "seller_address": { "$ref": "#/definitions/block" },
-    "customer_name": { "$ref": "#/definitions/line" },
-    "customer_address": { "$ref": "#/definitions/block" },
-    "currency": { "$ref": "#/definitions/line" },
+    "invoice_number": { "title": "Nomor invoice", "$ref": "#/definitions/line" },
+    "issue_date": { "title": "Tanggal terbit", "$ref": "#/definitions/line" },
+    "due_date": { "title": "Jatuh tempo", "$ref": "#/definitions/line" },
+    "seller_name": { "title": "Nama penjual", "$ref": "#/definitions/line" },
+    "seller_address": { "title": "Alamat penjual", "$ref": "#/definitions/block" },
+    "customer_name": { "title": "Nama pelanggan", "$ref": "#/definitions/line" },
+    "customer_address": { "title": "Alamat pelanggan", "$ref": "#/definitions/block" },
+    "currency": { "title": "Mata uang", "$ref": "#/definitions/line" },
     "items": {
+      "title": "Barang atau jasa",
       "type": "array",
       "minItems": 1,
       "maxItems": 500,
@@ -23,18 +24,18 @@
         "additionalProperties": false,
         "required": ["description", "quantity", "unit_price", "amount"],
         "properties": {
-          "description": { "$ref": "#/definitions/block" },
-          "quantity": { "$ref": "#/definitions/line" },
-          "unit_price": { "$ref": "#/definitions/line" },
-          "amount": { "$ref": "#/definitions/line" }
+          "description": { "title": "Deskripsi", "$ref": "#/definitions/block" },
+          "quantity": { "title": "Jumlah", "$ref": "#/definitions/line" },
+          "unit_price": { "title": "Harga satuan", "$ref": "#/definitions/line" },
+          "amount": { "title": "Total harga", "$ref": "#/definitions/line" }
         }
       }
     },
-    "subtotal": { "$ref": "#/definitions/line" },
-    "tax_label": { "$ref": "#/definitions/line" },
-    "tax": { "$ref": "#/definitions/line" },
-    "total": { "$ref": "#/definitions/line" },
-    "notes": { "$ref": "#/definitions/block", "description": "The Notes section is left out when this is empty." }
+    "subtotal": { "title": "Subtotal", "$ref": "#/definitions/line" },
+    "tax_label": { "title": "Keterangan pajak", "$ref": "#/definitions/line" },
+    "tax": { "title": "Jumlah pajak", "$ref": "#/definitions/line" },
+    "total": { "title": "Total", "$ref": "#/definitions/line" },
+    "notes": { "title": "Catatan", "$ref": "#/definitions/block", "description": "Bagian catatan tidak ditampilkan di PDF kalau ini kosong." }
   },
   "definitions": {
     "line": { "type": "string", "pattern": "\\S", "maxLength": 200 },

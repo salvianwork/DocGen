@@ -29,16 +29,17 @@ function describe(error) {
   const parent = error.instancePath.slice(1).replaceAll('/', '.');
   const child = error.params.missingProperty ?? error.params.additionalProperty;
   const field = [parent, child].filter(Boolean).join('.') || 'data';
-  if (error.keyword === 'required') return { field, message: 'is required' };
-  if (error.keyword === 'additionalProperties') return { field, message: 'is not a known field' };
-  if (error.keyword === 'pattern') return { field, message: 'must not be empty' };
-  return { field, message: error.message };
+  // `code` lets a program, such as the website, show its own wording.
+  if (error.keyword === 'required') return { field, code: 'required', message: 'is required' };
+  if (error.keyword === 'additionalProperties') return { field, code: 'unknown', message: 'is not a known field' };
+  if (error.keyword === 'pattern') return { field, code: 'empty', message: 'must not be empty' };
+  return { field, code: error.keyword, message: error.message };
 }
 
 function findForbiddenText(value, field = '') {
   if (typeof value === 'string') {
     return FORBIDDEN.test(value) || !value.isWellFormed()
-      ? [{ field, message: 'contains characters that cannot be printed' }]
+      ? [{ field, code: 'unprintable', message: 'contains characters that cannot be printed' }]
       : [];
   }
   return Object.entries(value).flatMap(([key, child]) =>

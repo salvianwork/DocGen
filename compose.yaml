@@ -4,7 +4,10 @@ services:
     init: true
     environment:
       CONVERTER_URL: http://converter:3001
-    # Only this computer can connect. There are no access keys yet, so do not open it wider.
+      # Both are optional and come from a file named .env. See the README.
+      DOCGEN_PASSWORD: ${DOCGEN_PASSWORD:-}
+      DOCGEN_API_KEY: ${DOCGEN_API_KEY:-}
+    # Only this computer can connect.
     ports: ["127.0.0.1:3000:3000"]
     networks: [public, internal]
     depends_on: [converter]

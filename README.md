@@ -32,13 +32,24 @@ curl -H 'content-type: application/json' -d @request.json -o invoice.pdf http://
 
 To work on the website, run `npm start` and `npm run dev --prefix web` side by side.
 
-**There are no access keys yet.** The API only accepts connections from the same computer. Do not put it online as it is.
+## Login
+
+Login is off until you set a password. To turn it on, copy `.env.example` to `.env`, fill in `DOCGEN_PASSWORD`, and start Docker Compose again. Without Docker, set the same variables in your shell.
+
+A login lasts 12 hours or until the server restarts. Five wrong passwords pause logins for a minute.
+
+Other systems can send `Authorization: Bearer <DOCGEN_API_KEY>` instead of logging in.
+
+DocGen only accepts connections from the same computer. Before you put it online, it also needs HTTPS and a `Secure` session cookie.
 
 ## API
 
 | Call | Result |
 | --- | --- |
 | `GET /v1/templates` | Every template, with its fields (JSON Schema) and sample data |
+| `GET /v1/session` | Whether a login is needed, and whether you are logged in |
+| `POST /v1/session` | Logs in. The body is `{"password": "..."}` |
+| `DELETE /v1/session` | Logs out |
 | `POST /v1/documents` | The PDF. The body is `{"template": "invoice", "data": {...}}`, up to 1 MB |
 
 Errors are JSON: `{"error": {"code": "...", "message": "..."}}`.
@@ -46,6 +57,7 @@ Errors are JSON: `{"error": {"code": "...", "message": "..."}}`.
 | Status | Code | Meaning |
 | --- | --- | --- |
 | 400, 413, 415 | `bad_request` | The request is not valid JSON, is too large, or lacks `template` or `data` |
+| 401 | `login_needed` | Log in or send the access key |
 | 404 | `unknown_template` | No template has that name |
 | 422 | `invalid_data` | `error.fields` lists each field to fix |
 | 503 | `busy` | Too many documents at once. Try again after the seconds in `Retry-After` |

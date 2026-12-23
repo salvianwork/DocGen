@@ -75,7 +75,7 @@ export function withoutBlanks(data: Data): Data {
   );
 }
 
-/** Turns "items.0.unit_price" into "Items 1, unit price". */
+/** Turns "items.0.unit_price" into "Barang atau jasa 1, harga satuan". */
 export function nameOf(path: string, fields: Field[]): string {
   const [first = '', index, column] = path.split('.');
   const field = fields.find((f) => f.name === first);

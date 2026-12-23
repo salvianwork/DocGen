@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { createAccess } from '../src/access.mjs';
 import { buildApi } from '../src/api.mjs';
 import { BusyError } from '../src/convert.mjs';
 import { buildConverter, converterClient } from '../src/converter.mjs';
@@ -37,7 +38,7 @@ test('explains what is wrong with a request', async () => {
 
   const invalid = await post(app, { template: 'invoice', data: incomplete });
   assert.equal(invalid.statusCode, 422);
-  assert.deepEqual(invalid.json().error.fields, [{ field: 'total', message: 'is required' }]);
+  assert.deepEqual(invalid.json().error.fields, [{ field: 'total', code: 'required', message: 'is required' }]);
 
   assert.equal((await post(app, { template: '../invoice', data: sample })).statusCode, 404);
   assert.equal((await post(app, { template: 'invoice' })).statusCode, 400);
@@ -75,4 +76,50 @@ test('serves the website with a strict policy', async (t) => {
   assert.equal((await app.inject('/missing.js')).json().error.code, 'not_found');
   assert.equal((await app.inject('/..%2Fpackage.json')).statusCode, 404);
   assert.equal((await app.inject('/v1/templates')).statusCode, 200);
+});
+
+test('asks for the password or the key when they are set', async () => {
+  let time = 0;
+  const access = createAccess({ password: 'right', apiKey: 'key-1', now: () => time });
+  const app = buildApi({ convert: fakePdf, access });
+  const session = (method, extra) => app.inject({ method, url: '/v1/session', ...extra });
+  const templates = async (headers) => (await app.inject({ url: '/v1/templates', headers })).statusCode;
+
+  assert.deepEqual((await session('GET')).json(), { loginRequired: true, loggedIn: false });
+  assert.equal(await templates(), 401);
+  assert.equal((await post(app, { template: 'invoice', data: sample })).json().error.code, 'login_needed');
+  assert.equal(await templates({ cookie: 'docgen_session=guess' }), 401);
+  assert.equal(await templates({ authorization: 'Bearer wrong' }), 401);
+  assert.equal(await templates({ authorization: 'Bearer key-1' }), 200);
+
+  const login = await session('POST', { payload: { password: 'right' } });
+  assert.equal(login.statusCode, 204);
+  assert.match(login.headers['set-cookie'], /HttpOnly; SameSite=Strict/);
+  const headers = { cookie: login.headers['set-cookie'].split(';')[0] };
+  assert.equal(await templates(headers), 200);
+
+  time = 13 * 60 * 60 * 1000;
+  assert.equal(await templates(headers), 401);
+
+  const again = { cookie: (await session('POST', { payload: { password: 'right' } })).headers['set-cookie'].split(';')[0] };
+  assert.equal((await session('DELETE', { headers: again })).statusCode, 204);
+  assert.equal(await templates(again), 401);
+});
+
+test('pauses logins after five wrong passwords', async () => {
+  let time = 0;
+  const app = buildApi({ convert: fakePdf, access: createAccess({ password: 'right', now: () => time }) });
+  const logIn = async (password) =>
+    (await app.inject({ method: 'POST', url: '/v1/session', payload: { password } })).statusCode;
+
+  for (let i = 0; i < 5; i += 1) assert.equal(await logIn('wrong'), 401);
+  assert.equal(await logIn('right'), 429);
+  time = 61_000;
+  assert.equal(await logIn('right'), 204);
+});
+
+test('needs no login when no password is set', async () => {
+  const app = buildApi({ convert: fakePdf });
+  assert.deepEqual((await app.inject('/v1/session')).json(), { loginRequired: false, loggedIn: true });
+  assert.throws(() => createAccess({ apiKey: 'key-1' }), /needs DOCGEN_PASSWORD/);
 });
