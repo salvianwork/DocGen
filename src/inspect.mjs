@@ -86,8 +86,8 @@ function fieldsIn(tags, outer) {
   return [...fields.values()];
 }
 
-/** Reads the fields from the placeholders in a Word file. */
-export function inspectTemplate(bytes) {
+/** The placeholders in a Word file, with the ones inside a loop in its `subparsed`. */
+function readTags(bytes) {
   const inspector = new InspectModule();
   try {
     openTemplate(bytes, [inspector]);
@@ -99,7 +99,36 @@ export function inspectTemplate(bytes) {
       text: properties.context ?? properties.xtag ?? '',
     })));
   }
-  const fields = fieldsIn(inspector.getAllStructuredTags());
+  return inspector.getAllStructuredTags();
+}
+
+/** Reads the fields from the placeholders in a Word file. */
+export function inspectTemplate(bytes) {
+  const fields = fieldsIn(readTags(bytes));
   if (!fields.length) fail('no_fields');
   return fields;
+}
+
+/** Refuses a Word file with placeholders that the schema has no value for. */
+export function checkPlaceholders(bytes, schema) {
+  const unknown = new Set();
+  const namesIn = (objectSchema) => [
+    ...Object.keys(objectSchema.properties),
+    ...Object.keys(objectSchema.calculated ?? {}),
+  ];
+  function walk(tags, known) {
+    for (const tag of tags.filter((t) => t.type === 'placeholder')) {
+      const name = tag.value.trim();
+      if (tag.module && tag.module !== 'loop') fail('unsupported', name);
+      if (!known.includes(name)) unknown.add(name);
+      const list = schema.properties[name]?.items;
+      if (tag.subparsed) walk(tag.subparsed, list ? [...known, ...namesIn(list)] : known);
+    }
+  }
+  const tags = readTags(bytes);
+  if (!tags.length) fail('no_fields');
+  walk(tags, namesIn(schema));
+  if (unknown.size) {
+    throw new TemplateFileError([...unknown].map((text) => ({ code: 'unknown_field', text })));
+  }
 }

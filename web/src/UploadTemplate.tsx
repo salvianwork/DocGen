@@ -11,9 +11,9 @@ const KINDS = [
   ['number', 'Angka'],
 ] as const;
 
-const MAX_BYTES = 10 * 1024 * 1024;
+export const MAX_BYTES = 10 * 1024 * 1024;
 
-function toBase64(file: File): Promise<string> {
+export function toBase64(file: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
@@ -111,18 +111,7 @@ export function UploadTemplate({ onSaved, onCancel, onLoginNeeded }: Props) {
           <span>{file ? 'Klik untuk mengganti file' : 'atau tarik file ke sini'}</span>
         </label>
 
-        {error && (
-          <div className="alert" role="alert">
-            <p>{error}</p>
-            {problems.length > 0 && (
-              <ul>
-                {problems.map((p, index) => (
-                  <li key={index}>{p.text && <><code>{p.text}</code>: </>}{fileProblemText(p)}</li>
-                ))}
-              </ul>
-            )}
-          </div>
-        )}
+        {error && <FileProblems message={error} problems={problems} />}
 
         {file && (
           <>
@@ -163,7 +152,22 @@ export function UploadTemplate({ onSaved, onCancel, onLoginNeeded }: Props) {
   );
 }
 
-function FieldChoices({ fields, onChange, list = '' }: {
+export function FileProblems({ message, problems }: { message: string; problems: FileProblem[] }) {
+  return (
+    <div className="alert" role="alert">
+      <p>{message}</p>
+      {problems.length > 0 && (
+        <ul>
+          {problems.map((p, index) => (
+            <li key={index}>{p.text && <><code>{p.text}</code>: </>}{fileProblemText(p)}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+export function FieldChoices({ fields, onChange, list = '' }: {
   fields: SuggestedField[];
   onChange: (fields: SuggestedField[]) => void;
   list?: string;
@@ -177,14 +181,14 @@ function FieldChoices({ fields, onChange, list = '' }: {
         if (field.columns) {
           return (
             <li key={field.name}>
-              <strong>{field.label}</strong> <span className="hint">daftar yang barisnya bisa ditambah</span>
+              <strong>{field.label}</strong> {field.isNew && <NewTag />}<span className="hint">daftar yang barisnya bisa ditambah</span>
               <FieldChoices fields={field.columns} list={`${index}-`} onChange={(columns) => update(index, { columns })} />
             </li>
           );
         }
         return (
           <li key={field.name} className="choice">
-            <label htmlFor={id}>{field.label}</label>
+            <label htmlFor={id}>{field.label} {field.isNew && <NewTag />}</label>
             <select id={id} value={field.kind} onChange={(e) => update(index, { kind: e.target.value })}>
               {KINDS.map(([kind, name]) => <option key={kind} value={kind}>{name}</option>)}
             </select>
@@ -203,3 +207,5 @@ function FieldChoices({ fields, onChange, list = '' }: {
     </ul>
   );
 }
+
+const NewTag = () => <span className="new">Baru </span>;

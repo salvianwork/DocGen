@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ApiError, createPdf, deleteTemplate, getSession, getTemplates, logOut, problemText, templateFileUrl,
+  ApiError, createPdf, deleteTemplate, getSession, getTemplates, logOut, problemText, restoreTemplateFile, templateFileUrl,
   type Problem, type Session, type Template,
 } from './api';
 import { Fields, inputId } from './DataForm';
@@ -8,6 +8,9 @@ import { Login } from './Login';
 import { PdfPreview } from './PdfPreview';
 import { UploadTemplate } from './UploadTemplate';
 import { calculate, emptyData, fieldsOf, nameOf, withoutBlanks, type Data } from './schema';
+
+// The Word editor is large, so it is only loaded when someone opens it.
+const TemplateEditor = lazy(() => import('./TemplateEditor'));
 
 type Mode = 'form' | 'json';
 
@@ -30,6 +33,9 @@ function parseData(text: string): Data {
 export function App() {
   const [selected, setSelected] = useState('');
   const [uploading, setUploading] = useState(false);
+  const [editing, setEditing] = useState(false);
+  /** Goes up when the Word file of a template changes. */
+  const [edition, setEdition] = useState(0);
   const [templates, setTemplates] = useState<Template[]>();
   const [session, setSession] = useState<Session>();
   const [notice, setNotice] = useState('');
@@ -59,12 +65,18 @@ export function App() {
   }
 
   // Each view starts at its top.
-  useEffect(() => { window.scrollTo(0, 0); }, [uploading, selected]);
+  useEffect(() => { window.scrollTo(0, 0); }, [uploading, editing, selected]);
 
   async function refresh(select: string) {
     await load();
     setSelected(select);
     setUploading(false);
+    setEditing(false);
+  }
+
+  function refreshFile(name: string) {
+    setEdition((n) => n + 1);
+    void refresh(name);
   }
 
   function askToLogIn(message: string) {
@@ -100,14 +112,27 @@ export function App() {
               onLoginNeeded={askToLogIn}
             />
           )}
-          <div hidden={uploading}>
-            {/* The key gives every template its own empty form. */}
+          {editing && (
+            <Suspense fallback={<div className="message"><p>Memuat editor…</p></div>}>
+              <TemplateEditor
+                template={template}
+                onSaved={() => refreshFile(template.name)}
+                onCancel={() => setEditing(false)}
+                onLoginNeeded={askToLogIn}
+              />
+            </Suspense>
+          )}
+          <div hidden={uploading || editing}>
+            {/* The key gives every template its own empty form, and a new one when its fields change. */}
             <Workspace
-              key={template.name}
+              key={template.name + JSON.stringify(template.schema)}
+              edition={edition}
               template={template}
               templates={templates}
               onSelect={setSelected}
               onUpload={() => setUploading(true)}
+              onEdit={() => setEditing(true)}
+              onRestored={() => refreshFile(template.name)}
               onDeleted={() => void refresh('')}
               onLoginNeeded={askToLogIn}
             />
@@ -120,11 +145,16 @@ export function App() {
   );
 }
 
-function Workspace({ template, templates, onSelect, onUpload, onDeleted, onLoginNeeded }: {
+function Workspace({
+  template, templates, edition, onSelect, onUpload, onEdit, onRestored, onDeleted, onLoginNeeded,
+}: {
   template: Template;
   templates: Template[];
   onSelect: (name: string) => void;
+  edition: number;
   onUpload: () => void;
+  onEdit: () => void;
+  onRestored: () => void;
   onDeleted: () => void;
   onLoginNeeded: (message: string) => void;
 }) {
@@ -140,6 +170,7 @@ function Workspace({ template, templates, onSelect, onUpload, onDeleted, onLogin
   const [pdf, setPdf] = useState<{ blob: Blob; url: string; fileName: string }>();
   const [outdated, setOutdated] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [restoring, setRestoring] = useState(false);
 
   const alertRef = useRef<HTMLDivElement>(null);
   const previewRef = useRef<HTMLElement>(null);
@@ -149,6 +180,8 @@ function Workspace({ template, templates, onSelect, onUpload, onDeleted, onLogin
   useEffect(() => () => { if (pdf) URL.revokeObjectURL(pdf.url); }, [pdf]);
   useEffect(() => () => running.current?.abort(), []);
   useEffect(() => { if (error) alertRef.current?.focus(); }, [error, problems]);
+
+  useEffect(() => setOutdated(true), [edition]);
 
   const clearErrors = () => { setError(''); setProblems([]); };
   const show = (next: Data) => {
@@ -174,6 +207,17 @@ function Workspace({ template, templates, onSelect, onUpload, onDeleted, onLogin
       onDeleted();
     } catch (problem) {
       setDeleting(false);
+      report(problem);
+    }
+  }
+
+  async function restore() {
+    clearErrors();
+    setRestoring(false);
+    try {
+      await restoreTemplateFile(template.name);
+      onRestored();
+    } catch (problem) {
       report(problem);
     }
   }
@@ -237,11 +281,27 @@ function Workspace({ template, templates, onSelect, onUpload, onDeleted, onLogin
         </div>
         <div className="quick">
           <button type="button" className="plain" onClick={onUpload}>Upload template</button>
+          <button type="button" className="plain" onClick={onEdit}>Edit template</button>
           <a href={templateFileUrl(template.name)}>Unduh template Word</a>
           {template.uploaded && !deleting && (
             <button type="button" className="plain" onClick={() => setDeleting(true)}>Hapus template</button>
           )}
         </div>
+        {template.edited && !restoring && (
+          <p className="hint">
+            Template bawaan ini sudah Anda ubah.{' '}
+            <button type="button" className="plain" onClick={() => setRestoring(true)}>Kembalikan ke versi asli</button>
+          </p>
+        )}
+        {restoring && (
+          <div className="alert" role="group" aria-label="Kembalikan template">
+            <p>Buang perubahan Anda dan pakai lagi template asli? Ini tidak bisa dibatalkan.</p>
+            <div className="row">
+              <button type="button" className="primary" onClick={() => void restore()}>Ya, kembalikan</button>
+              <button type="button" onClick={() => setRestoring(false)}>Batal</button>
+            </div>
+          </div>
+        )}
         {deleting && (
           <div className="alert" role="group" aria-label="Hapus template">
             <p>Hapus template “{template.title}”? Ini tidak bisa dibatalkan.</p>
@@ -312,7 +372,7 @@ function Workspace({ template, templates, onSelect, onUpload, onDeleted, onLogin
         {pdf ? (
           <>
             <div className="actions">
-              <p role="status">{outdated ? 'Data sudah berubah. Buat PDF lagi untuk memperbaruinya.' : 'PDF Anda sudah siap.'}</p>
+              <p role="status">{outdated ? 'Data atau template sudah berubah. Buat PDF lagi untuk memperbaruinya.' : 'PDF Anda sudah siap.'}</p>
               <a className="button" href={pdf.url} target="_blank" rel="noreferrer">Buka</a>
               <a className="button primary" href={pdf.url} download={pdf.fileName}>Unduh</a>
             </div>

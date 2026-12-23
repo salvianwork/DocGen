@@ -110,6 +110,18 @@ output { display: flex; align-items: center; min-height: 44px; padding: 9px 12px
 .sheet i:first-child { width: 45%; height: 14px; margin-bottom: 28px; background: var(--accent); }
 .sheet i:last-child { width: 60%; }
 
+/* The editor fills the window below the yellow header, and its pages scroll inside it. */
+.editing { display: flex; flex-direction: column; gap: 10px; height: 100vh; padding: 12px 24px; }
+.editing[hidden] { display: none; }
+.editing .alert { margin: 0; }
+.editor form { display: grid; gap: 16px; max-width: 760px; padding-bottom: 32px; }
+.editor-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.editor-bar h2 { flex: 1 1 200px; font-size: 22px; overflow-wrap: anywhere; }
+.editor-bar select { flex: 0 1 230px; }
+@media (max-width: 900px) { .editor-bar h2 { flex-basis: 100%; } .editor-bar select { flex: 1 1 120px; } .editing { padding-inline: 16px; } }
+.word { flex: 1; min-height: 0; border: 1px solid var(--line); }
+.new { padding: 1px 6px; background: var(--accent); font-size: 13px; }
+
 @media (max-width: 900px) {
   .workspace, .upload { grid-template-columns: minmax(0, 1fr); }
   form { padding-inline: 16px; }
