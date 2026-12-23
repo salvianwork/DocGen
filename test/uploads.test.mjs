@@ -134,3 +134,85 @@ test('saves nothing when the file cannot be converted', async (t) => {
   assert.equal(response.json().error.problems[0].code, 'not_convertible');
   assert.deepEqual(await readdir(uploadsDir), []);
 });
+
+/** The Word file with one piece of text replaced. */
+function edited(docx, from, to) {
+  const zip = new PizZip(docx);
+  const xml = zip.file('word/document.xml').asText();
+  assert.ok(xml.includes(from), from);
+  zip.file('word/document.xml', xml.replace(from, to));
+  return zip.generate({ type: 'nodebuffer', compression: 'DEFLATE' }).toString('base64');
+}
+
+test('replaces the Word file of an upload and keeps the earlier choices', async (t) => {
+  const uploadsDir = await mkdtemp(path.join(tmpdir(), 'uploads-'));
+  t.after(() => rm(uploadsDir, { recursive: true }));
+  let broken = false;
+  const app = buildApi({
+    templates: createTemplates({ uploadsDir }),
+    convert: async () => { if (broken) throw new Error('broken'); return Buffer.from('%PDF-fake'); },
+  });
+  const call = (method, url, payload) => app.inject({ method, url, payload });
+  const original = await docxWith('{nama} {kode}');
+  const { fields } = (await call('POST', '/v1/templates/inspect', { docx: original.toString('base64') })).json();
+  Object.assign(fields[1], { kind: 'number', required: false });
+  await call('POST', '/v1/templates', { title: 'Kartu', docx: original.toString('base64'), fields });
+
+  const docx = edited(original, '{nama} {kode}', '{kode} {tanggal}{#barang}{jumlah}{/barang}');
+  const inspected = (await call('POST', '/v1/templates/inspect', { docx, template: 'kartu' })).json().fields;
+  assert.deepEqual(inspected.map((f) => [f.name, f.kind, f.required, f.isNew]), [
+    ['kode', 'number', false, undefined],
+    ['tanggal', 'date', true, true],
+    ['barang', undefined, true, true],
+  ]);
+
+  const url = '/v1/templates/kartu/docx';
+  broken = true;
+  assert.equal((await call('PUT', url, { docx })).statusCode, 422);
+  assert.equal((await call('GET', url)).rawPayload.toString('base64'), original.toString('base64'));
+  broken = false;
+
+  assert.equal((await call('PUT', url, { docx })).statusCode, 204);
+  assert.equal((await call('GET', url)).rawPayload.toString('base64'), docx);
+  const { schema, title } = (await call('GET', '/v1/templates')).json().templates.find((x) => x.name === 'kartu');
+  assert.equal(title, 'Kartu');
+  assert.deepEqual(Object.keys(schema.properties), ['kode', 'tanggal', 'barang']);
+  assert.equal(schema.properties.kode.type, 'number');
+  assert.deepEqual(schema.required, ['tanggal', 'barang']);
+  assert.deepEqual(await readdir(uploadsDir), ['kartu']);
+  assert.equal((await call('DELETE', url)).json().error.code, 'no_original');
+  assert.equal((await call('PUT', '/v1/templates/..%2Fx/docx', { docx })).statusCode, 404);
+});
+
+test('edits a built-in template and goes back to the original', async (t) => {
+  const uploadsDir = await mkdtemp(path.join(tmpdir(), 'uploads-'));
+  t.after(() => rm(uploadsDir, { recursive: true }));
+  const converted = [];
+  const app = buildApi({
+    templates: createTemplates({ uploadsDir }),
+    convert: async (docx) => { converted.push(textOf(docx)); return Buffer.from('%PDF-fake'); },
+  });
+  const call = (method, url, payload) => app.inject({ method, url, payload });
+  const url = '/v1/templates/invoice/docx';
+  const invoice = async () => (await call('GET', '/v1/templates')).json().templates.find((x) => x.name === 'invoice');
+  const original = (await call('GET', url)).rawPayload;
+  const withText = (text) => edited(original, '</w:p>', `<w:r><w:t>${text}</w:t></w:r></w:p>`);
+
+  // A column has no value outside its list, and the form has no "warna".
+  const refused = await call('PUT', url, { docx: withText('{warna} {quantity}') });
+  assert.deepEqual(refused.json().error.problems, [
+    { code: 'unknown_field', text: 'warna' },
+    { code: 'unknown_field', text: 'quantity' },
+  ]);
+  assert.equal((await invoice()).edited, false);
+
+  assert.equal((await call('PUT', url, { docx: withText('Toko Saya {invoice_number}') })).statusCode, 204);
+  const { edited: isEdited, sample } = await invoice();
+  assert.equal(isEdited, true);
+  await call('POST', '/v1/documents', { template: 'invoice', data: sample });
+  assert.ok(converted.at(-1).includes(`Toko Saya ${sample.invoice_number}`));
+
+  assert.equal((await call('DELETE', url)).statusCode, 204);
+  assert.equal((await invoice()).edited, false);
+  assert.deepEqual((await call('GET', url)).rawPayload, original);
+});

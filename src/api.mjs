@@ -6,17 +6,19 @@ import { AccessError, createAccess } from './access.mjs';
 import { BusyError } from './convert.mjs';
 import { TemplateFileError } from './inspect.mjs';
 import {
-  BuiltInTemplateError, createTemplates, InvalidDataError, TitleTakenError, UnknownTemplateError,
+  BuiltInTemplateError, createTemplates, InvalidDataError, NoOriginalError, TitleTakenError, UnknownTemplateError,
 } from './templates.mjs';
-import { KINDS, suggestFields } from './uploads.mjs';
+import { KINDS } from './uploads.mjs';
 
 const builtWebsite = fileURLToPath(new URL('../web/dist/', import.meta.url));
 
 // The website loads nothing from other servers. The "Buka" button opens the PDF from the
 // browser's memory (blob:), where some PDF viewers need inline styles and objects.
+// The Word editor measures text with WebAssembly and shows the pictures in a document as blob:.
 const websitePolicy = [
   "default-src 'self'",
-  "img-src 'self' data:",
+  "script-src 'self' 'wasm-unsafe-eval'",
+  "img-src 'self' data: blob:",
   "style-src 'self' 'unsafe-inline'",
   "frame-src 'none'",
   "object-src 'self' blob:",
@@ -58,7 +60,26 @@ const inspectSchema = {
     type: 'object',
     required: ['docx'],
     additionalProperties: false,
-    properties: { docx: docxSchema },
+    properties: { docx: docxSchema, template: { type: 'string' } },
+  },
+};
+const fieldsSchema = {
+  type: 'array',
+  items: {
+    type: 'object',
+    required: ['name'],
+    properties: {
+      ...choiceProperties,
+      columns: { type: 'array', items: { type: 'object', required: ['name'], properties: choiceProperties } },
+    },
+  },
+};
+const replaceSchema = {
+  body: {
+    type: 'object',
+    required: ['docx'],
+    additionalProperties: false,
+    properties: { docx: docxSchema, fields: fieldsSchema },
   },
 };
 const uploadSchema = {
@@ -69,17 +90,7 @@ const uploadSchema = {
     properties: {
       title: { type: 'string', pattern: '\\S', maxLength: 80 },
       docx: docxSchema,
-      fields: {
-        type: 'array',
-        items: {
-          type: 'object',
-          required: ['name'],
-          properties: {
-            ...choiceProperties,
-            columns: { type: 'array', items: { type: 'object', required: ['name'], properties: choiceProperties } },
-          },
-        },
-      },
+      fields: fieldsSchema,
     },
   },
 };
@@ -111,6 +122,7 @@ export function buildApi({
     }
     if (error instanceof TitleTakenError) return send(409, 'title_taken', error.message);
     if (error instanceof BuiltInTemplateError) return send(403, 'built_in', error.message);
+    if (error instanceof NoOriginalError) return send(409, 'no_original', error.message);
     if (error instanceof AccessError) return send(error.statusCode, error.code, error.message);
     if (error instanceof BusyError) {
       reply.header('retry-after', '5');
@@ -144,12 +156,25 @@ export function buildApi({
       }
     });
 
+    /** Makes a PDF that nobody sees, to find out whether the Word file works. */
+    const tryOut = (request) => async (sample) => {
+      try {
+        await convert(sample);
+      } catch (error) {
+        if (error instanceof BusyError) throw error;
+        request.log.error(error);
+        throw new TemplateFileError([{ code: 'not_convertible', text: '' }]);
+      }
+    };
+
     documents.get('/v1/templates', async () => ({ templates: await templates.list() }));
 
     documents.post(
       '/v1/templates/inspect',
       { schema: inspectSchema, bodyLimit: MAX_UPLOAD },
-      async (request) => ({ fields: suggestFields(Buffer.from(request.body.docx, 'base64')) }),
+      async (request) => ({
+        fields: await templates.inspect(Buffer.from(request.body.docx, 'base64'), request.body.template),
+      }),
     );
 
     documents.post(
@@ -159,15 +184,7 @@ export function buildApi({
         const { title, docx, fields } = request.body;
         const name = await templates.add(
           { title: title.trim(), docx: Buffer.from(docx, 'base64'), fields },
-          async (sample) => {
-            try {
-              await convert(sample);
-            } catch (error) {
-              if (error instanceof BusyError) throw error;
-              request.log.error(error);
-              throw new TemplateFileError([{ code: 'not_convertible', text: '' }]);
-            }
-          },
+          tryOut(request),
         );
         return reply.code(201).send({ name });
       },
@@ -179,7 +196,27 @@ export function buildApi({
       return reply
         .type(DOCX)
         .header('content-disposition', `attachment; filename="${name}.docx"`)
+        .header('cache-control', 'no-store')
         .send(docx);
+    });
+
+    documents.put(
+      '/v1/templates/:name/docx',
+      { schema: replaceSchema, bodyLimit: MAX_UPLOAD },
+      async (request, reply) => {
+        const { docx, fields } = request.body;
+        await templates.replaceDocx(
+          request.params.name,
+          { docx: Buffer.from(docx, 'base64'), fields },
+          tryOut(request),
+        );
+        return reply.code(204).send();
+      },
+    );
+
+    documents.delete('/v1/templates/:name/docx', async (request, reply) => {
+      await templates.restoreDocx(request.params.name);
+      return reply.code(204).send();
     });
 
     documents.delete('/v1/templates/:name', async (request, reply) => {

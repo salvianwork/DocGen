@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { inspectTemplate } from './inspect.mjs';
@@ -27,14 +28,35 @@ function guessKind(name) {
   return 'line';
 }
 
-export function suggestFields(docx) {
-  const suggest = (field) => ({
-    name: field.name,
-    label: label(field.name),
-    required: field.required,
-    ...(field.columns ? { columns: field.columns.map(suggest) } : { kind: guessKind(field.name) }),
-  });
-  return inspectTemplate(docx).map(suggest);
+/** The choices that were made when the template was saved, read back from its schema. */
+export function savedChoices(schema) {
+  const kindOf = (property) => {
+    if (property.type === 'number') return 'number';
+    if (property.format === 'date') return 'date';
+    return property.maxLength > PROPERTIES.line.maxLength ? 'block' : 'line';
+  };
+  return Object.entries(schema.properties).map(([name, property]) => ({
+    name,
+    required: schema.required.includes(name),
+    ...(property.items ? { columns: savedChoices(property.items) } : { kind: kindOf(property) }),
+  }));
+}
+
+/** The fields in the document. `saved` has earlier choices; fields without one are marked `isNew`. */
+export function suggestFields(docx, saved) {
+  const suggest = (field, choices) => {
+    const choice = choices?.find((c) => c.name === field.name && Boolean(c.columns) === Boolean(field.columns));
+    return {
+      name: field.name,
+      label: label(field.name),
+      required: choice?.required ?? field.required,
+      ...(choices && !choice && { isNew: true }),
+      ...(field.columns
+        ? { columns: field.columns.map((column) => suggest(column, choices && (choice?.columns ?? []))) }
+        : { kind: choice?.kind ?? guessKind(field.name) }),
+    };
+  };
+  return inspectTemplate(docx).map((field) => suggest(field, saved));
 }
 
 /** Uses the fields found in the document. Only their kind and `required` come from the request. */
@@ -91,17 +113,45 @@ export function folderName(title, taken) {
   return name;
 }
 
-/** Writes everything to a hidden folder first, so that a half-saved template never shows up. */
+/**
+ * Writes everything to a hidden folder first, so that a half-saved template never shows up.
+ * An earlier version is only deleted when the new one is in its place.
+ */
 export async function saveUpload(directory, name, { docx, schema, sample }) {
   await mkdir(directory, { recursive: true });
   const draft = await mkdtemp(path.join(directory, '.draft-'));
+  const target = path.join(directory, name);
+  const earlier = `${draft}-earlier`;
   try {
     await writeFile(path.join(draft, 'template.docx'), docx);
     await writeFile(path.join(draft, 'schema.json'), JSON.stringify(schema, null, 2));
     await writeFile(path.join(draft, 'sample.json'), JSON.stringify(sample, null, 2));
-    await rename(draft, path.join(directory, name));
+    const replacing = await rename(target, earlier).then(() => true, (error) => {
+      if (error.code === 'ENOENT') return false;
+      throw error;
+    });
+    try {
+      await rename(draft, target);
+    } catch (error) {
+      if (replacing) await rename(earlier, target);
+      throw error;
+    }
   } catch (error) {
     await rm(draft, { recursive: true, force: true });
+    throw error;
+  }
+  await rm(earlier, { recursive: true, force: true });
+}
+
+/** Writes a file in one step, so that nobody reads half of it. */
+export async function saveFile(file, bytes) {
+  await mkdir(path.dirname(file), { recursive: true });
+  const draft = `${file}.${randomUUID()}`;
+  try {
+    await writeFile(draft, bytes);
+    await rename(draft, file);
+  } catch (error) {
+    await rm(draft, { force: true });
     throw error;
   }
 }

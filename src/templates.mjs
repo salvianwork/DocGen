@@ -1,10 +1,10 @@
-import { readdir, readFile, rm } from 'node:fs/promises';
+import { access, readdir, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Ajv from 'ajv';
 import { hasAtMostDecimals, isDate, prepare } from '../shared/prepare.mjs';
-import { openTemplate } from './inspect.mjs';
-import { describeUpload, folderName, saveUpload } from './uploads.mjs';
+import { checkPlaceholders, openTemplate } from './inspect.mjs';
+import { describeUpload, folderName, savedChoices, saveFile, saveUpload, suggestFields } from './uploads.mjs';
 
 const builtInDir = fileURLToPath(new URL('../templates/', import.meta.url));
 
@@ -40,6 +40,13 @@ export class BuiltInTemplateError extends Error {
   constructor() {
     super('This template comes with DocGen and cannot be deleted.');
     this.name = 'BuiltInTemplateError';
+  }
+}
+
+export class NoOriginalError extends Error {
+  constructor() {
+    super('Only templates that come with DocGen have an original to go back to.');
+    this.name = 'NoOriginalError';
   }
 }
 
@@ -123,15 +130,23 @@ export function createTemplates({ uploadsDir } = {}) {
   }
 
   const readText = async ({ folder }, file) => JSON.parse(await readFile(path.join(folder, file), 'utf8'));
-  const readDocx = ({ folder }) => readFile(path.join(folder, 'template.docx'));
+
+  // Built-in templates are part of the program, so an edited one is kept with the uploads.
+  const editedFile = ({ name }) => path.join(uploadsDir, '.edited', `${name}.docx`);
+  const isEdited = async (template) => !template.uploaded && Boolean(uploadsDir)
+    && access(editedFile(template)).then(() => true, () => false);
+  const readDocx = async (template) => readFile(
+    await isEdited(template) ? editedFile(template) : path.join(template.folder, 'template.docx'),
+  );
 
   async function list() {
     return Promise.all((await all()).map(async (template) => {
-      const [schema, sample] = await Promise.all([
+      const [schema, sample, edited] = await Promise.all([
         readText(template, 'schema.json'),
         readText(template, 'sample.json'),
+        isEdited(template),
       ]);
-      return { name: template.name, title: schema.title, uploaded: template.uploaded, schema, sample };
+      return { name: template.name, title: schema.title, uploaded: template.uploaded, edited, schema, sample };
     }));
   }
 
@@ -157,6 +172,37 @@ export function createTemplates({ uploadsDir } = {}) {
       const name = folderName(title, (await all()).map((t) => t.name));
       await saveUpload(uploadsDir, name, upload);
       return name;
+    },
+
+    /** The fields in a Word file. With `name`, they keep the choices saved for that template. */
+    async inspect(docx, name) {
+      if (name === undefined) return suggestFields(docx);
+      return suggestFields(docx, savedChoices(await readText(await find(name), 'schema.json')));
+    },
+
+    /**
+     * Replaces the Word file of a template. An uploaded one gets the fields that are now in it.
+     * A built-in one keeps its own, because its form and calculations depend on them.
+     */
+    async replaceDocx(name, { docx, fields }, tryOut) {
+      const template = await find(name);
+      const schema = await readText(template, 'schema.json');
+      if (template.uploaded) {
+        const upload = { docx, ...describeUpload(schema.title, docx, fields ?? savedChoices(schema)) };
+        await tryOut(fillIn(docx, upload.schema, upload.sample));
+        await saveUpload(uploadsDir, name, upload);
+      } else {
+        checkPlaceholders(docx, schema);
+        await tryOut(fillIn(docx, schema, await readText(template, 'sample.json')));
+        await saveFile(editedFile(template), docx);
+      }
+    },
+
+    /** Goes back to the Word file that comes with DocGen. */
+    async restoreDocx(name) {
+      const template = await find(name);
+      if (template.uploaded) throw new NoOriginalError();
+      await rm(editedFile(template), { force: true });
     },
 
     async remove(name) {
