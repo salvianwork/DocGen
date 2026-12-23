@@ -8,12 +8,15 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
       - run: docker compose build
       - name: Run the tests inside the converter image
         run: >
           docker compose run --rm --no-deps
           -v ./test:/app/test:ro -v ./templates:/app/templates:ro -v ./package.json:/app/package.json:ro
-          converter node --test
+          converter node --test test/*.test.mjs
       - run: docker compose up -d --wait
       - name: Make a PDF with Thai text
         run: |
@@ -28,5 +31,11 @@ jobs:
         run: |
           docker compose exec -T converter node -e \
             "fetch('https://example.com', { signal: AbortSignal.timeout(5000) }).then(() => process.exit(1), () => console.log('blocked'))"
+      - name: Use the website in a browser
+        working-directory: web
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npm run e2e
       - if: failure()
         run: docker compose logs

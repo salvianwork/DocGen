@@ -34,7 +34,7 @@
     "tax_label": { "$ref": "#/definitions/line" },
     "tax": { "$ref": "#/definitions/line" },
     "total": { "$ref": "#/definitions/line" },
-    "notes": { "$ref": "#/definitions/block", "description": "Optional. The Notes section is left out when this is missing." }
+    "notes": { "$ref": "#/definitions/block", "description": "The Notes section is left out when this is empty." }
   },
   "definitions": {
     "line": { "type": "string", "pattern": "\\S", "maxLength": 200 },

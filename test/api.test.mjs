@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import { buildApi } from '../src/api.mjs';
 import { BusyError } from '../src/convert.mjs';
@@ -59,4 +61,18 @@ test('passes a busy answer from the converter service to the API', async (t) => 
   t.after(() => converter.close());
   const url = await converter.listen({ host: '127.0.0.1', port: 0 });
   await assert.rejects(converterClient(url)(Buffer.from('x')), BusyError);
+});
+
+test('serves the website with a strict policy', async (t) => {
+  const website = await mkdtemp(path.join(tmpdir(), 'website-'));
+  t.after(() => rm(website, { recursive: true }));
+  await writeFile(path.join(website, 'index.html'), '<title>DocGen</title>');
+  const app = buildApi({ convert: fakePdf, website });
+
+  const page = await app.inject('/');
+  assert.equal(page.statusCode, 200);
+  assert.match(page.headers['content-security-policy'], /default-src 'self'/);
+  assert.equal((await app.inject('/missing.js')).json().error.code, 'not_found');
+  assert.equal((await app.inject('/..%2Fpackage.json')).statusCode, 404);
+  assert.equal((await app.inject('/v1/templates')).statusCode, 200);
 });

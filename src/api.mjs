@@ -1,6 +1,22 @@
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import fastifyStatic from '@fastify/static';
 import Fastify from 'fastify';
 import { BusyError } from './convert.mjs';
 import { fillTemplate, InvalidDataError, listTemplates, UnknownTemplateError } from './templates.mjs';
+
+const builtWebsite = fileURLToPath(new URL('../web/dist/', import.meta.url));
+
+// The website loads nothing from other servers. blob: is the PDF it holds in memory.
+const websitePolicy = [
+  "default-src 'self'",
+  "img-src 'self' data:",
+  "frame-src blob:",
+  "object-src 'self' blob:",
+  "base-uri 'none'",
+  "form-action 'none'",
+  "frame-ancestors 'none'",
+].join('; ');
 
 const requestSchema = {
   body: {
@@ -11,8 +27,11 @@ const requestSchema = {
   },
 };
 
-/** The public API. `convert` takes .docx bytes and returns PDF bytes. */
-export function buildApi({ convert, logger = false }) {
+/**
+ * The public API, and the website when it has been built.
+ * `convert` takes .docx bytes and returns PDF bytes.
+ */
+export function buildApi({ convert, website = builtWebsite, logger = false }) {
   const app = Fastify({
     logger,
     bodyLimit: 1024 * 1024,
@@ -55,5 +74,15 @@ export function buildApi({ convert, logger = false }) {
       .header('x-content-type-options', 'nosniff')
       .send(pdf);
   });
+  if (existsSync(website)) {
+    app.register(fastifyStatic, { root: website });
+    app.addHook('onSend', async (request, reply) => {
+      reply.header('x-content-type-options', 'nosniff');
+      if (String(reply.getHeader('content-type')).startsWith('text/html')) {
+        reply.header('content-security-policy', websitePolicy);
+        reply.header('referrer-policy', 'no-referrer');
+      }
+    });
+  }
   return app;
 }

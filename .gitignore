@@ -2,3 +2,5 @@ node_modules/
 *.pdf
 request.json
 fonts.txt
+web/dist/
+web/test-results/
