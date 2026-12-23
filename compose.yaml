@@ -7,6 +7,8 @@ services:
       # Both are optional and come from a file named .env. See the README.
       DOCGEN_PASSWORD: ${DOCGEN_PASSWORD:-}
       DOCGEN_API_KEY: ${DOCGEN_API_KEY:-}
+    # Uploaded templates stay here when DocGen is updated or restarted.
+    volumes: [templates:/data]
     # Only this computer can connect.
     ports: ["127.0.0.1:3000:3000"]
     networks: [public, internal]
@@ -27,6 +29,9 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
+
+volumes:
+  templates:
 
 networks:
   public:

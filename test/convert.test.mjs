@@ -5,8 +5,9 @@ import path from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { BusyError, convertToPdf, limit } from '../src/convert.mjs';
-import { fillTemplate } from '../src/templates.mjs';
+import { createTemplates } from '../src/templates.mjs';
 
+const { fill: fillTemplate } = createTemplates();
 const sample = JSON.parse(await readFile(new URL('../templates/invoice/sample.json', import.meta.url), 'utf8'));
 // A temporary folder of our own, because other test files make PDFs at the same time.
 process.env.TMPDIR = await mkdtemp(path.join(tmpdir(), 'convert-test-'));

@@ -4,7 +4,11 @@ import fastifyStatic from '@fastify/static';
 import Fastify from 'fastify';
 import { AccessError, createAccess } from './access.mjs';
 import { BusyError } from './convert.mjs';
-import { fillTemplate, InvalidDataError, listTemplates, UnknownTemplateError } from './templates.mjs';
+import { TemplateFileError } from './inspect.mjs';
+import {
+  BuiltInTemplateError, createTemplates, InvalidDataError, TitleTakenError, UnknownTemplateError,
+} from './templates.mjs';
+import { KINDS, suggestFields } from './uploads.mjs';
 
 const builtWebsite = fileURLToPath(new URL('../web/dist/', import.meta.url));
 
@@ -39,11 +43,54 @@ const loginSchema = {
   },
 };
 
+// 10 MB of Word file, which base64 makes a third larger.
+const MAX_UPLOAD = 14 * 1024 * 1024;
+const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+
+const docxSchema = { type: 'string', pattern: '^[A-Za-z0-9+/]+={0,2}$' };
+const choiceProperties = {
+  name: { type: 'string' },
+  kind: { enum: KINDS },
+  required: { type: 'boolean' },
+};
+const inspectSchema = {
+  body: {
+    type: 'object',
+    required: ['docx'],
+    additionalProperties: false,
+    properties: { docx: docxSchema },
+  },
+};
+const uploadSchema = {
+  body: {
+    type: 'object',
+    required: ['title', 'docx'],
+    additionalProperties: false,
+    properties: {
+      title: { type: 'string', pattern: '\\S', maxLength: 80 },
+      docx: docxSchema,
+      fields: {
+        type: 'array',
+        items: {
+          type: 'object',
+          required: ['name'],
+          properties: {
+            ...choiceProperties,
+            columns: { type: 'array', items: { type: 'object', required: ['name'], properties: choiceProperties } },
+          },
+        },
+      },
+    },
+  },
+};
+
 /**
  * The public API, and the website when it has been built.
  * `convert` takes .docx bytes and returns PDF bytes. `access` decides who may use it.
  */
-export function buildApi({ convert, access = createAccess(), website = builtWebsite, logger = false }) {
+export function buildApi({
+  convert, access = createAccess(), templates = createTemplates(), website = builtWebsite, logger = false,
+}) {
   const app = Fastify({
     logger,
     bodyLimit: 1024 * 1024,
@@ -59,6 +106,11 @@ export function buildApi({ convert, access = createAccess(), website = builtWebs
     if (error instanceof InvalidDataError) {
       return send(422, 'invalid_data', 'Some fields need to be fixed.', { fields: error.problems });
     }
+    if (error instanceof TemplateFileError) {
+      return send(422, 'invalid_template', error.message, { problems: error.problems });
+    }
+    if (error instanceof TitleTakenError) return send(409, 'title_taken', error.message);
+    if (error instanceof BuiltInTemplateError) return send(403, 'built_in', error.message);
     if (error instanceof AccessError) return send(error.statusCode, error.code, error.message);
     if (error instanceof BusyError) {
       reply.header('retry-after', '5');
@@ -92,11 +144,52 @@ export function buildApi({ convert, access = createAccess(), website = builtWebs
       }
     });
 
-    documents.get('/v1/templates', async () => ({ templates: await listTemplates() }));
+    documents.get('/v1/templates', async () => ({ templates: await templates.list() }));
+
+    documents.post(
+      '/v1/templates/inspect',
+      { schema: inspectSchema, bodyLimit: MAX_UPLOAD },
+      async (request) => ({ fields: suggestFields(Buffer.from(request.body.docx, 'base64')) }),
+    );
+
+    documents.post(
+      '/v1/templates',
+      { schema: uploadSchema, bodyLimit: MAX_UPLOAD },
+      async (request, reply) => {
+        const { title, docx, fields } = request.body;
+        const name = await templates.add(
+          { title: title.trim(), docx: Buffer.from(docx, 'base64'), fields },
+          async (sample) => {
+            try {
+              await convert(sample);
+            } catch (error) {
+              if (error instanceof BusyError) throw error;
+              request.log.error(error);
+              throw new TemplateFileError([{ code: 'not_convertible', text: '' }]);
+            }
+          },
+        );
+        return reply.code(201).send({ name });
+      },
+    );
+
+    documents.get('/v1/templates/:name/docx', async (request, reply) => {
+      const { name } = request.params;
+      const docx = await templates.docx(name);
+      return reply
+        .type(DOCX)
+        .header('content-disposition', `attachment; filename="${name}.docx"`)
+        .send(docx);
+    });
+
+    documents.delete('/v1/templates/:name', async (request, reply) => {
+      await templates.remove(request.params.name);
+      return reply.code(204).send();
+    });
 
     documents.post('/v1/documents', { schema: requestSchema }, async (request, reply) => {
       const { template, data } = request.body;
-      const pdf = await convert(await fillTemplate(template, data));
+      const pdf = await convert(await templates.fill(template, data));
       return reply
         .type('application/pdf')
         .header('content-disposition', `inline; filename="${template}.pdf"`)

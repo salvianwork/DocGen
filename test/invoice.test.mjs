@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import PizZip from 'pizzip';
-import { fillTemplate, InvalidDataError, UnknownTemplateError } from '../src/templates.mjs';
+import { createTemplates, InvalidDataError, UnknownTemplateError } from '../src/templates.mjs';
 
+const { fill: fillTemplate } = createTemplates();
 const sample = JSON.parse(await readFile(new URL('../templates/invoice/sample.json', import.meta.url), 'utf8'));
 const xml = async (data) => new PizZip(await fillTemplate('invoice', data)).file('word/document.xml').asText();
 

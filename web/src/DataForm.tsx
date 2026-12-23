@@ -13,7 +13,8 @@ interface FieldsProps {
   prefix?: string;
 }
 
-export const inputId = (path: string) => `field-${path}`;
+// Names from Word files can have spaces, which an id cannot.
+export const inputId = (path: string) => `field-${path.replaceAll(' ', '-')}`;
 
 interface InputProps {
   field: Field;

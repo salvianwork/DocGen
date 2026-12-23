@@ -1,12 +1,12 @@
-import { readdir, readFile } from 'node:fs/promises';
+import { readdir, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Ajv from 'ajv';
-import Docxtemplater from 'docxtemplater';
-import PizZip from 'pizzip';
 import { hasAtMostDecimals, isDate, prepare } from '../shared/prepare.mjs';
+import { openTemplate } from './inspect.mjs';
+import { describeUpload, folderName, saveUpload } from './uploads.mjs';
 
-const templatesDir = fileURLToPath(new URL('../templates/', import.meta.url));
+const builtInDir = fileURLToPath(new URL('../templates/', import.meta.url));
 
 // Characters that a Word file cannot contain.
 const FORBIDDEN = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/;
@@ -20,12 +20,26 @@ ajv.addKeyword({
   error: { message: 'has too many decimals' },
 });
 // These describe how to print and calculate. They do not check anything.
-for (const keyword of ['locale', 'money', 'calculated']) ajv.addKeyword(keyword);
+for (const keyword of ['locale', 'currency', 'money', 'hideZero', 'calculated']) ajv.addKeyword(keyword);
 
 export class UnknownTemplateError extends Error {
   constructor(name) {
     super(`There is no template named "${name}"`);
     this.name = 'UnknownTemplateError';
+  }
+}
+
+export class TitleTakenError extends Error {
+  constructor() {
+    super('Another template already has this title.');
+    this.name = 'TitleTakenError';
+  }
+}
+
+export class BuiltInTemplateError extends Error {
+  constructor() {
+    super('This template comes with DocGen and cannot be deleted.');
+    this.name = 'BuiltInTemplateError';
   }
 }
 
@@ -61,45 +75,94 @@ function findForbiddenText(value, field = '') {
       : []);
 }
 
-async function templateNames() {
-  const entries = await readdir(templatesDir, { withFileTypes: true });
-  return entries.filter((e) => e.isDirectory()).map((e) => e.name).sort();
+async function foldersIn(directory) {
+  try {
+    const entries = await readdir(directory, { withFileTypes: true });
+    return entries.filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => e.name).sort();
+  } catch (error) {
+    // The folder for uploads appears with the first upload.
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  }
 }
 
-const readTemplateJson = async (name, file) =>
-  JSON.parse(await readFile(path.join(templatesDir, name, file), 'utf8'));
-
-/** Lists every template with the fields it needs and made-up example data. */
-export async function listTemplates() {
-  return Promise.all((await templateNames()).map(async (name) => {
-    const [schema, sample] = await Promise.all([
-      readTemplateJson(name, 'schema.json'),
-      readTemplateJson(name, 'sample.json'),
-    ]);
-    return { name, title: schema.title, schema, sample };
-  }));
-}
-
-/** Checks the data, calculates what the template needs, and puts it all into the Word template. Returns the .docx bytes. */
-export async function fillTemplate(name, data) {
-  // Matching against the folder list also keeps paths such as "../x" out.
-  if (!(await templateNames()).includes(name)) throw new UnknownTemplateError(name);
-  const [docx, schema] = await Promise.all([
-    readFile(path.join(templatesDir, name, 'template.docx')),
-    readTemplateJson(name, 'schema.json'),
-  ]);
-
+function check(schema, data) {
   const validate = ajv.compile(schema);
+  // Schemas are read again for every document. Without this, Ajv would keep them all.
+  ajv.removeSchema(schema);
   if (!validate(data)) throw new InvalidDataError(validate.errors.map(describe));
   const forbidden = findForbiddenText(data);
   if (forbidden.length) throw new InvalidDataError(forbidden);
+}
 
-  const doc = new Docxtemplater(new PizZip(docx), {
-    paragraphLoop: true,
-    linebreaks: true,
-    // Optional fields may be absent; required ones were checked above.
-    nullGetter: () => '',
-  });
+function fillIn(docx, schema, data) {
+  check(schema, data);
+  const doc = openTemplate(docx);
   doc.render(prepare(data, schema));
   return doc.toBuffer();
+}
+
+/** The templates that come with DocGen, and the ones that were uploaded to `uploadsDir`. */
+export function createTemplates({ uploadsDir } = {}) {
+  async function all() {
+    const [builtIn, uploaded] = await Promise.all([
+      foldersIn(builtInDir),
+      uploadsDir ? foldersIn(uploadsDir) : [],
+    ]);
+    return [
+      ...builtIn.map((name) => ({ name, uploaded: false, folder: path.join(builtInDir, name) })),
+      ...uploaded.map((name) => ({ name, uploaded: true, folder: path.join(uploadsDir, name) })),
+    ];
+  }
+
+  // Searching the list, instead of building a path, also keeps names such as "../x" out.
+  async function find(name) {
+    const template = (await all()).find((t) => t.name === name);
+    if (!template) throw new UnknownTemplateError(name);
+    return template;
+  }
+
+  const readText = async ({ folder }, file) => JSON.parse(await readFile(path.join(folder, file), 'utf8'));
+  const readDocx = ({ folder }) => readFile(path.join(folder, 'template.docx'));
+
+  async function list() {
+    return Promise.all((await all()).map(async (template) => {
+      const [schema, sample] = await Promise.all([
+        readText(template, 'schema.json'),
+        readText(template, 'sample.json'),
+      ]);
+      return { name: template.name, title: schema.title, uploaded: template.uploaded, schema, sample };
+    }));
+  }
+
+  return {
+    /** Every template with the fields it needs and made-up example data. */
+    list,
+
+    /** Checks the data, calculates what the template needs, and puts it all into the Word file. */
+    async fill(name, data) {
+      const template = await find(name);
+      const [docx, schema] = await Promise.all([readDocx(template), readText(template, 'schema.json')]);
+      return fillIn(docx, schema, data);
+    },
+
+    docx: async (name) => readDocx(await find(name)),
+
+    /** Saves a new template. `tryOut` gets it filled with sample data and may refuse it. */
+    async add({ title, docx, fields }, tryOut) {
+      const upload = { docx, ...describeUpload(title, docx, fields) };
+      const sameTitle = (template) => template.title.toLowerCase() === title.toLowerCase();
+      if ((await list()).some(sameTitle)) throw new TitleTakenError();
+      await tryOut(fillIn(docx, upload.schema, upload.sample));
+      const name = folderName(title, (await all()).map((t) => t.name));
+      await saveUpload(uploadsDir, name, upload);
+      return name;
+    },
+
+    async remove(name) {
+      const template = await find(name);
+      if (!template.uploaded) throw new BuiltInTemplateError();
+      await rm(template.folder, { recursive: true });
+    },
+  };
 }

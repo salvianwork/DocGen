@@ -45,6 +45,7 @@
       "type": "number",
       "minimum": 0,
       "maximum": 100,
+      "hideZero": true,
       "maxDecimals": 4
     },
     "notes": { "title": "Catatan", "$ref": "#/definitions/block", "description": "Bagian catatan tidak ditampilkan di PDF kalau ini kosong." }

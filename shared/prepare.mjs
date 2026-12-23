@@ -75,7 +75,7 @@ function apply(rule, values) {
  * Also takes data that is not complete yet, and leaves out what it cannot calculate.
  */
 export function prepare(data, schema, { locale = schema.locale ?? 'en-GB' } = {}) {
-  const moneyDecimals = currencyDecimals(data.currency);
+  const moneyDecimals = currencyDecimals(data.currency ?? schema.currency);
   const number = (decimal, minimumFractionDigits = 0) => new Intl.NumberFormat(locale, {
     minimumFractionDigits,
     maximumFractionDigits: Math.max(minimumFractionDigits, MAX_DECIMALS),
@@ -104,8 +104,7 @@ export function prepare(data, schema, { locale = schema.locale ?? 'en-GB' } = {}
         printed[name] = entries.map((entry) => entry.printed);
         values[name] = entries.map((entry) => entry.values);
       } else {
-        // An optional number of 0, such as a tax rate, counts as not filled in.
-        printed[name] = value === 0 && !objectSchema.required?.includes(name) ? '' : text(value, property);
+        printed[name] = value === 0 && property.hideZero ? '' : text(value, property);
         values[name] = toDecimal(value);
       }
     }

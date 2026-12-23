@@ -27,6 +27,9 @@ EXPOSE 3001
 CMD ["node", "src/server.mjs", "converter"]
 
 FROM base AS api
+ENV DOCGEN_DATA_DIR=/data
+# The volume for uploads takes over this folder's owner.
+RUN mkdir /data && chown node:node /data
 COPY templates ./templates
 COPY --from=web /app/web/dist ./web/dist
 USER node

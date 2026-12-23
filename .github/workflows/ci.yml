@@ -31,6 +31,13 @@ jobs:
           sudo apt-get install -y -qq poppler-utils > /dev/null
           pdffonts invoice.pdf | tee fonts.txt
           grep -q 'Loma-Bold' fonts.txt
+      - name: Uploaded templates survive a new container
+        run: |
+          api() { curl --fail-with-body -sS --retry 5 --retry-all-errors -H "authorization: Bearer $DOCGEN_API_KEY" "$@"; }
+          jq -n --arg docx "$(base64 -w0 test/fixtures/surat.docx)" '{title: "Surat CI", docx: $docx}' > request.json
+          api -H 'content-type: application/json' -d @request.json http://127.0.0.1:3000/v1/templates
+          docker compose up -d --force-recreate --wait
+          api http://127.0.0.1:3000/v1/templates | jq -e 'any(.templates[]; .name == "surat-ci")'
       - name: The converter cannot reach the internet
         run: |
           docker compose exec -T converter node -e \

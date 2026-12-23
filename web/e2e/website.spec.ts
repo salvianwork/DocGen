@@ -52,7 +52,7 @@ const preview = page.getByRole('region', { name: 'Pratinjau PDF' });
   })).toBe(true);
 
   const downloading = page.waitForEvent('download');
-  await page.getByRole('link', { name: 'Unduh' }).click();
+  await page.getByRole('link', { name: 'Unduh', exact: true }).click();
   const download = await downloading;
   expect(download.suggestedFilename()).toBe('invoice.pdf');
   expect((await readFile(await download.path())).subarray(0, 5).toString()).toBe('%PDF-');

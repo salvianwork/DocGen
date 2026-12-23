@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ApiError, createPdf, getSession, getTemplates, logOut, problemText,
+  ApiError, createPdf, deleteTemplate, getSession, getTemplates, logOut, problemText, templateFileUrl,
   type Problem, type Session, type Template,
 } from './api';
 import { Fields, inputId } from './DataForm';
 import { Login } from './Login';
 import { PdfPreview } from './PdfPreview';
+import { UploadTemplate } from './UploadTemplate';
 import { calculate, emptyData, fieldsOf, nameOf, withoutBlanks, type Data } from './schema';
 
 type Mode = 'form' | 'json';
@@ -27,6 +28,8 @@ function parseData(text: string): Data {
 }
 
 export function App() {
+  const [selected, setSelected] = useState('');
+  const [uploading, setUploading] = useState(false);
   const [templates, setTemplates] = useState<Template[]>();
   const [session, setSession] = useState<Session>();
   const [notice, setNotice] = useState('');
@@ -55,6 +58,21 @@ export function App() {
     window.location.reload();
   }
 
+  // Each view starts at its top.
+  useEffect(() => window.scrollTo(0, 0), [uploading, selected]);
+
+  async function refresh(select: string) {
+    await load();
+    setSelected(select);
+    setUploading(false);
+  }
+
+  function askToLogIn(message: string) {
+    setNotice(message);
+    setSession({ loginRequired: true, loggedIn: false });
+  }
+
+  const template = templates?.find((t) => t.name === selected) ?? templates?.[0];
   const loggedOut = session?.loggedIn === false;
   return (
     <>
@@ -73,15 +91,27 @@ export function App() {
       )}
       {loggedOut && !loadError && <Login notice={notice} onDone={() => void load()} />}
       {/* Hidden, not removed, while logging in again, so that the data stays. */}
-      {templates?.length ? (
+      {templates && template ? (
         <div hidden={loggedOut}>
-          <Workspace
-            templates={templates}
-            onLoginNeeded={(message) => {
-              setNotice(message);
-              setSession({ loginRequired: true, loggedIn: false });
-            }}
-          />
+          {uploading && (
+            <UploadTemplate
+              onSaved={(name) => void refresh(name)}
+              onCancel={() => setUploading(false)}
+              onLoginNeeded={askToLogIn}
+            />
+          )}
+          <div hidden={uploading}>
+            {/* The key gives every template its own empty form. */}
+            <Workspace
+              key={template.name}
+              template={template}
+              templates={templates}
+              onSelect={setSelected}
+              onUpload={() => setUploading(true)}
+              onDeleted={() => void refresh('')}
+              onLoginNeeded={askToLogIn}
+            />
+          </div>
         </div>
       ) : !loadError && !loggedOut && (
         <main className="message"><p>{templates ? 'Belum ada template.' : 'Memuat template…'}</p></main>
@@ -90,12 +120,14 @@ export function App() {
   );
 }
 
-function Workspace({ templates, onLoginNeeded }: {
+function Workspace({ template, templates, onSelect, onUpload, onDeleted, onLoginNeeded }: {
+  template: Template;
   templates: Template[];
+  onSelect: (name: string) => void;
+  onUpload: () => void;
+  onDeleted: () => void;
   onLoginNeeded: (message: string) => void;
 }) {
-  const [name, setName] = useState(templates[0]!.name);
-  const template = templates.find((t) => t.name === name)!;
   const fields = useMemo(() => fieldsOf(template.schema), [template]);
 
   const [mode, setMode] = useState<Mode>('form');
@@ -107,6 +139,7 @@ function Workspace({ templates, onLoginNeeded }: {
   const [problems, setProblems] = useState<Problem[]>([]);
   const [pdf, setPdf] = useState<{ blob: Blob; url: string; fileName: string }>();
   const [outdated, setOutdated] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const alertRef = useRef<HTMLDivElement>(null);
   const previewRef = useRef<HTMLElement>(null);
@@ -124,12 +157,25 @@ function Workspace({ templates, onLoginNeeded }: {
     setOutdated(true);
   };
 
-  function changeTemplate(next: string) {
-    running.current?.abort();
-    setName(next);
-    setPdf(undefined);
+  /** Shows what went wrong, or the login when the session has ended. */
+  function report(problem: unknown) {
+    if (problem instanceof ApiError && problem.code === 'login_needed') {
+      onLoginNeeded(problem.message);
+      return;
+    }
+    setProblems(problem instanceof ApiError ? problem.problems : []);
+    setError(errorText(problem));
+  }
+
+  async function remove() {
     clearErrors();
-    show(emptyData(fieldsOf(templates.find((t) => t.name === next)!.schema)));
+    try {
+      await deleteTemplate(template.name);
+      onDeleted();
+    } catch (problem) {
+      setDeleting(false);
+      report(problem);
+    }
   }
 
   function changeMode(next: Mode) {
@@ -164,12 +210,7 @@ function Workspace({ templates, onLoginNeeded }: {
       if (window.matchMedia('(max-width: 900px)').matches) previewRef.current?.scrollIntoView();
     } catch (problem) {
       if (controller.signal.aborted) return;
-      if (problem instanceof ApiError && problem.code === 'login_needed') {
-        onLoginNeeded(problem.message);
-        return;
-      }
-      setProblems(problem instanceof ApiError ? problem.problems : []);
-      setError(errorText(problem));
+      report(problem);
     } finally {
       if (running.current === controller) setBusy(false);
     }
@@ -185,7 +226,7 @@ function Workspace({ templates, onLoginNeeded }: {
         <div className="toolbar">
           <div className="field">
             <label htmlFor="template">Dokumen</label>
-            <select id="template" value={name} onChange={(event) => changeTemplate(event.target.value)}>
+            <select id="template" value={template.name} onChange={(event) => onSelect(event.target.value)}>
               {templates.map((t) => <option key={t.name} value={t.name}>{t.title}</option>)}
             </select>
           </div>
@@ -194,6 +235,22 @@ function Workspace({ templates, onLoginNeeded }: {
             <button type="button" aria-pressed={mode === 'json'} onClick={() => changeMode('json')}>JSON</button>
           </div>
         </div>
+        <div className="quick">
+          <button type="button" className="plain" onClick={onUpload}>Upload template</button>
+          <a href={templateFileUrl(template.name)}>Unduh template Word</a>
+          {template.uploaded && !deleting && (
+            <button type="button" className="plain" onClick={() => setDeleting(true)}>Hapus template</button>
+          )}
+        </div>
+        {deleting && (
+          <div className="alert" role="group" aria-label="Hapus template">
+            <p>Hapus template “{template.title}”? Ini tidak bisa dibatalkan.</p>
+            <div className="row">
+              <button type="button" className="primary" onClick={() => void remove()}>Ya, hapus</button>
+              <button type="button" onClick={() => setDeleting(false)}>Batal</button>
+            </div>
+          </div>
+        )}
         <div className="quick">
           <button type="button" className="plain" onClick={() => { clearErrors(); show(template.sample); }}>
             Isi dengan data contoh

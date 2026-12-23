@@ -50,6 +50,10 @@ DocGen only accepts connections from the same computer. Before you put it online
 | `GET /v1/session` | Whether a login is needed, and whether you are logged in |
 | `POST /v1/session` | Logs in. The body is `{"password": "..."}` |
 | `DELETE /v1/session` | Logs out |
+| `POST /v1/templates/inspect` | The fields in a Word file. The body is `{"docx": "<base64>"}` |
+| `POST /v1/templates` | Saves a template. The body is `{"title": "...", "docx": "<base64>", "fields": [...]}`. `fields` is optional and has the form that `inspect` returns |
+| `GET /v1/templates/{name}/docx` | The Word file |
+| `DELETE /v1/templates/{name}` | Deletes an uploaded template |
 | `POST /v1/documents` | The PDF. The body is `{"template": "invoice", "data": {...}}`, up to 1 MB |
 
 Errors are JSON: `{"error": {"code": "...", "message": "..."}}`.
@@ -59,15 +63,26 @@ Errors are JSON: `{"error": {"code": "...", "message": "..."}}`.
 | 400, 413, 415 | `bad_request` | The request is not valid JSON, is too large, or lacks `template` or `data` |
 | 401 | `login_needed` | Log in or send the access key |
 | 404 | `unknown_template` | No template has that name |
+| 403 | `built_in` | Built-in templates cannot be deleted |
+| 409 | `title_taken` | Another template has this title |
+| 422 | `invalid_template` | `error.problems` lists what is wrong in the Word file |
 | 422 | `invalid_data` | `error.fields` lists each field to fix |
 | 503 | `busy` | Too many documents at once. Try again after the seconds in `Retry-After` |
 | 500 | `generation_failed` | The PDF could not be made |
 
 The API fills the template. A separate converter, which has no internet access, turns it into a PDF. It makes 2 PDFs at a time and lets 20 more wait.
 
-## Templates
+## Upload a template
 
-Each folder in `templates/` is one document type:
+Choose "Upload template" on the website and pick a `.docx` file of up to 10 MB. DocGen finds the placeholders, suggests a kind for each field, and makes a test PDF before it saves. Placeholder names can have letters, digits, spaces and underscores, and start with a letter.
+
+Uploaded templates print dates and numbers the Indonesian way and have no calculated values. A list inside a list is not supported. Only upload Word files you trust.
+
+With Docker, uploads are kept in the `templates` volume. Updates and restarts keep it, but `docker compose down -v` deletes it. Without Docker, they are in `data/`, or in `DOCGEN_DATA_DIR` if you set it.
+
+## Built-in templates
+
+Each folder in `templates/` is one document type that comes with DocGen:
 
 - `template.docx`: the layout. Edit it in Word.
 - `schema.json`: the fields it needs.
