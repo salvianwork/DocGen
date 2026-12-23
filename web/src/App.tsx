@@ -5,7 +5,8 @@ import {
 } from './api';
 import { Fields, inputId } from './DataForm';
 import { Login } from './Login';
-import { emptyData, fieldsOf, nameOf, withoutBlanks, type Data } from './schema';
+import { PdfPreview } from './PdfPreview';
+import { calculate, emptyData, fieldsOf, nameOf, withoutBlanks, type Data } from './schema';
 
 type Mode = 'form' | 'json';
 
@@ -99,11 +100,12 @@ function Workspace({ templates, onLoginNeeded }: {
 
   const [mode, setMode] = useState<Mode>('form');
   const [data, setData] = useState<Data>(() => emptyData(fields));
+  const results = useMemo(() => calculate(data, template.schema), [data, template]);
   const [json, setJson] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [problems, setProblems] = useState<Problem[]>([]);
-  const [pdf, setPdf] = useState<{ url: string; fileName: string }>();
+  const [pdf, setPdf] = useState<{ blob: Blob; url: string; fileName: string }>();
   const [outdated, setOutdated] = useState(false);
 
   const alertRef = useRef<HTMLDivElement>(null);
@@ -156,7 +158,7 @@ function Workspace({ templates, onLoginNeeded }: {
       const input = mode === 'json' ? parseData(json) : withoutBlanks(data);
       const blob = await createPdf(template.name, input, controller.signal);
       if (controller.signal.aborted) return;
-      setPdf({ url: URL.createObjectURL(blob), fileName: `${template.name}.pdf` });
+      setPdf({ blob, url: URL.createObjectURL(blob), fileName: `${template.name}.pdf` });
       setOutdated(false);
       // On a narrow screen the preview is below the form, out of sight.
       if (window.matchMedia('(max-width: 900px)').matches) previewRef.current?.scrollIntoView();
@@ -224,6 +226,7 @@ function Workspace({ templates, onLoginNeeded }: {
           <Fields
             fields={fields}
             data={data}
+            results={results}
             problems={problems}
             onChange={(next) => { setData(next); setOutdated(true); }}
           />
@@ -256,7 +259,7 @@ function Workspace({ templates, onLoginNeeded }: {
               <a className="button" href={pdf.url} target="_blank" rel="noreferrer">Buka</a>
               <a className="button primary" href={pdf.url} download={pdf.fileName}>Unduh</a>
             </div>
-            <iframe title="Pratinjau PDF" src={`${pdf.url}#navpanes=0&view=FitH`} />
+            <PdfPreview key={pdf.url} file={pdf.blob} />
           </>
         ) : (
           <div className="empty">

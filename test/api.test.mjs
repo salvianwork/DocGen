@@ -34,11 +34,11 @@ test('returns a PDF through the converter service', async (t) => {
 
 test('explains what is wrong with a request', async () => {
   const app = buildApi({ convert: fakePdf });
-  const { total, ...incomplete } = sample;
+  const { due_date, ...incomplete } = sample;
 
   const invalid = await post(app, { template: 'invoice', data: incomplete });
   assert.equal(invalid.statusCode, 422);
-  assert.deepEqual(invalid.json().error.fields, [{ field: 'total', code: 'required', message: 'is required' }]);
+  assert.deepEqual(invalid.json().error.fields, [{ field: 'due_date', code: 'required', message: 'is required' }]);
 
   assert.equal((await post(app, { template: '../invoice', data: sample })).statusCode, 404);
   assert.equal((await post(app, { template: 'invoice' })).statusCode, 400);

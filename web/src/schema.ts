@@ -1,4 +1,6 @@
-/** The part of JSON Schema that the form understands: text fields, and lists of text fields. */
+import { prepare } from '../../shared/prepare.mjs';
+
+/** The part of JSON Schema that the form understands. The README lists what a template can use. */
 export interface Schema {
   type?: string;
   title?: string;
@@ -6,27 +8,38 @@ export interface Schema {
   $ref?: string;
   required?: string[];
   properties?: Record<string, Schema>;
+  calculated?: Record<string, { title?: string }>;
   items?: Schema;
   definitions?: Record<string, Schema>;
-  minItems?: number;
+  enum?: string[];
+  default?: unknown;
+  format?: string;
   maxItems?: number;
   maxLength?: number;
 }
 
+export type FieldKind = 'line' | 'block' | 'number' | 'date' | 'choice' | 'list' | 'calculated';
+
 export interface Field {
   name: string;
   label: string;
+  kind: FieldKind;
   hint?: string;
   required: boolean;
-  /** Text that may be long or have line breaks gets a larger box. */
-  multiline: boolean;
-  /** Set for a list: the fields of each entry. */
-  columns?: Field[];
-  maxItems?: number;
+  initial?: unknown;
+  /** For a choice. */
+  options: string[];
+  /** For a list: the fields of each entry. */
+  columns: Field[];
+  maxItems: number;
 }
 
 export type Data = Record<string, unknown>;
 
+/** How the website writes numbers, whatever the language of the document is. */
+export const LOCALE = 'id-ID';
+
+// A text that may be longer than this gets a larger box.
 const LONG_TEXT = 200;
 
 function labelFrom(name: string): string {
@@ -39,31 +52,50 @@ function resolve(schema: Schema, root: Schema): Schema {
   return name ? { ...root.definitions?.[name], ...schema } : schema;
 }
 
+function kindOf(property: Schema): FieldKind {
+  if (property.type === 'array') return 'list';
+  if (property.type === 'number' || property.type === 'integer') return 'number';
+  if (property.enum) return 'choice';
+  if (property.format === 'date') return 'date';
+  return (property.maxLength ?? 0) > LONG_TEXT ? 'block' : 'line';
+}
+
 export function fieldsOf(schema: Schema, root: Schema = schema): Field[] {
-  return Object.entries(schema.properties ?? {}).map(([name, raw]) => {
+  const inputs = Object.entries(schema.properties ?? {}).map(([name, raw]): Field => {
     const property = resolve(raw, root);
     return {
       name,
       label: property.title ?? labelFrom(name),
+      kind: kindOf(property),
       hint: raw.description,
       required: schema.required?.includes(name) ?? false,
-      multiline: (property.maxLength ?? 0) > LONG_TEXT,
-      columns: property.type === 'array' && property.items
-        ? fieldsOf(resolve(property.items, root), root)
-        : undefined,
-      maxItems: property.maxItems,
+      initial: property.default,
+      options: property.enum ?? [],
+      columns: property.items ? fieldsOf(resolve(property.items, root), root) : [],
+      maxItems: property.maxItems ?? Infinity,
     };
   });
+  const calculated = Object.entries(schema.calculated ?? {}).map(([name, rule]): Field => ({
+    name,
+    label: rule.title ?? labelFrom(name),
+    kind: 'calculated',
+    required: true,
+    options: [],
+    columns: [],
+    maxItems: 0,
+  }));
+  return [...inputs, ...calculated];
 }
 
-/** Data for an empty form: one empty entry in each list. */
+/** Data for an empty form: the initial values, and one empty entry in each list. */
 export function emptyData(fields: Field[]): Data {
-  return Object.fromEntries(
-    fields.filter((f) => f.columns).map((f) => [f.name, [{}]]),
-  );
+  return Object.fromEntries(fields.flatMap((f) => {
+    if (f.kind === 'list') return [[f.name, [emptyData(f.columns)]]];
+    return f.initial === undefined ? [] : [[f.name, f.initial]];
+  }));
 }
 
-/** Leaves out text that was not filled in, so that the API reports it as missing. */
+/** Leaves out what was not filled in, so that the API reports it as missing. */
 export function withoutBlanks(data: Data): Data {
   const clean = (value: unknown): unknown => {
     if (Array.isArray(value)) return value.map(clean);
@@ -75,6 +107,34 @@ export function withoutBlanks(data: Data): Data {
   );
 }
 
+/** The calculated values for the data so far, as text. */
+export function calculate(data: Data, schema: Schema): Data {
+  try {
+    return prepare(withoutBlanks(data), schema, { locale: LOCALE });
+  } catch {
+    // Pasted JSON can have any shape. The API explains what is wrong with it.
+    return {};
+  }
+}
+
+/**
+ * Reads a number the way Indonesians write it: "28.000.000" and "2,5".
+ * A single dot that does not separate thousands is a decimal point, as in "2.5".
+ * Gives back the text itself when it is not a number.
+ */
+export function readNumber(text: string): number | string {
+  const compact = text.trim().replace(/\s/g, '');
+  let plain = compact;
+  if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(compact)) plain = compact.replaceAll('.', '').replace(',', '.');
+  else if (/^\d+,\d+$/.test(compact)) plain = compact.replace(',', '.');
+  return /^\d+(\.\d+)?$/.test(plain) ? Number(plain) : text;
+}
+
+export function writeNumber(value: unknown): string {
+  if (typeof value !== 'number') return value === undefined || value === null ? '' : String(value);
+  return new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 10 }).format(value);
+}
+
 /** Turns "items.0.unit_price" into "Barang atau jasa 1, harga satuan". */
 export function nameOf(path: string, fields: Field[]): string {
   const [first = '', index, column] = path.split('.');
@@ -83,6 +143,6 @@ export function nameOf(path: string, fields: Field[]): string {
   if (index === undefined) return label;
   const entry = `${label} ${Number(index) + 1}`;
   if (!column) return entry;
-  const columnLabel = field?.columns?.find((c) => c.name === column)?.label ?? column;
+  const columnLabel = field?.columns.find((c) => c.name === column)?.label ?? column;
   return `${entry}, ${columnLabel.toLowerCase()}`;
 }

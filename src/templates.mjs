@@ -4,11 +4,23 @@ import { fileURLToPath } from 'node:url';
 import Ajv from 'ajv';
 import Docxtemplater from 'docxtemplater';
 import PizZip from 'pizzip';
+import { hasAtMostDecimals, isDate, prepare } from '../shared/prepare.mjs';
 
 const templatesDir = fileURLToPath(new URL('../templates/', import.meta.url));
 
 // Characters that a Word file cannot contain.
 const FORBIDDEN = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/;
+
+const ajv = new Ajv({ allErrors: true });
+ajv.addFormat('date', isDate);
+ajv.addKeyword({
+  keyword: 'maxDecimals',
+  type: 'number',
+  validate: (decimals, value) => hasAtMostDecimals(value, decimals),
+  error: { message: 'has too many decimals' },
+});
+// These describe how to print and calculate. They do not check anything.
+for (const keyword of ['locale', 'money', 'calculated']) ajv.addKeyword(keyword);
 
 export class UnknownTemplateError extends Error {
   constructor(name) {
@@ -33,6 +45,7 @@ function describe(error) {
   if (error.keyword === 'required') return { field, code: 'required', message: 'is required' };
   if (error.keyword === 'additionalProperties') return { field, code: 'unknown', message: 'is not a known field' };
   if (error.keyword === 'pattern') return { field, code: 'empty', message: 'must not be empty' };
+  if (error.keyword === 'format') return { field, code: 'date', message: 'must be a date written as YYYY-MM-DD' };
   return { field, code: error.keyword, message: error.message };
 }
 
@@ -67,7 +80,7 @@ export async function listTemplates() {
   }));
 }
 
-/** Checks the data and puts it into the Word template. Returns the .docx bytes. */
+/** Checks the data, calculates what the template needs, and puts it all into the Word template. Returns the .docx bytes. */
 export async function fillTemplate(name, data) {
   // Matching against the folder list also keeps paths such as "../x" out.
   if (!(await templateNames()).includes(name)) throw new UnknownTemplateError(name);
@@ -76,7 +89,7 @@ export async function fillTemplate(name, data) {
     readTemplateJson(name, 'schema.json'),
   ]);
 
-  const validate = new Ajv({ allErrors: true }).compile(schema);
+  const validate = ajv.compile(schema);
   if (!validate(data)) throw new InvalidDataError(validate.errors.map(describe));
   const forbidden = findForbiddenText(data);
   if (forbidden.length) throw new InvalidDataError(forbidden);
@@ -87,6 +100,6 @@ export async function fillTemplate(name, data) {
     // Optional fields may be absent; required ones were checked above.
     nullGetter: () => '',
   });
-  doc.render(data);
+  doc.render(prepare(data, schema));
   return doc.toBuffer();
 }

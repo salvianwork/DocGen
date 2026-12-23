@@ -1,19 +1,25 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Invoice",
-  "description": "All values are text and are printed exactly as sent. DocGen does not calculate totals.",
+  "description": "Send dates as YYYY-MM-DD and numbers without separators. DocGen calculates amount, subtotal, tax and total.",
+  "locale": "en-GB",
   "type": "object",
   "additionalProperties": false,
-  "required": ["invoice_number", "issue_date", "due_date", "seller_name", "seller_address", "customer_name", "customer_address", "currency", "items", "subtotal", "tax_label", "tax", "total"],
+  "required": ["invoice_number", "issue_date", "due_date", "seller_name", "seller_address", "customer_name", "customer_address", "currency", "items"],
   "properties": {
     "invoice_number": { "title": "Nomor invoice", "$ref": "#/definitions/line" },
-    "issue_date": { "title": "Tanggal terbit", "$ref": "#/definitions/line" },
-    "due_date": { "title": "Jatuh tempo", "$ref": "#/definitions/line" },
+    "issue_date": { "title": "Tanggal terbit", "$ref": "#/definitions/date" },
+    "due_date": { "title": "Jatuh tempo", "$ref": "#/definitions/date" },
     "seller_name": { "title": "Nama penjual", "$ref": "#/definitions/line" },
     "seller_address": { "title": "Alamat penjual", "$ref": "#/definitions/block" },
     "customer_name": { "title": "Nama pelanggan", "$ref": "#/definitions/line" },
     "customer_address": { "title": "Alamat pelanggan", "$ref": "#/definitions/block" },
-    "currency": { "title": "Mata uang", "$ref": "#/definitions/line" },
+    "currency": {
+      "title": "Mata uang",
+      "type": "string",
+      "enum": ["IDR", "USD", "EUR", "GBP", "SGD", "MYR", "THB", "JPY", "CNY", "AUD"],
+      "default": "IDR"
+    },
     "items": {
       "title": "Barang atau jasa",
       "type": "array",
@@ -22,23 +28,35 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["description", "quantity", "unit_price", "amount"],
+        "required": ["description", "quantity", "unit_price"],
         "properties": {
           "description": { "title": "Deskripsi", "$ref": "#/definitions/block" },
-          "quantity": { "title": "Jumlah", "$ref": "#/definitions/line" },
-          "unit_price": { "title": "Harga satuan", "$ref": "#/definitions/line" },
-          "amount": { "title": "Total harga", "$ref": "#/definitions/line" }
+          "quantity": { "title": "Jumlah", "type": "number", "exclusiveMinimum": 0, "maximum": 1000000000, "maxDecimals": 4 },
+          "unit_price": { "title": "Harga satuan", "type": "number", "minimum": 0, "maximum": 1000000000000, "maxDecimals": 4, "money": true }
+        },
+        "calculated": {
+          "amount": { "title": "Total harga", "multiply": ["quantity", "unit_price"] }
         }
       }
     },
-    "subtotal": { "title": "Subtotal", "$ref": "#/definitions/line" },
-    "tax_label": { "title": "Keterangan pajak", "$ref": "#/definitions/line" },
-    "tax": { "title": "Jumlah pajak", "$ref": "#/definitions/line" },
-    "total": { "title": "Total", "$ref": "#/definitions/line" },
+    "tax_rate": {
+      "title": "Pajak (%)",
+      "description": "Isi 11 untuk 11%. Kosongkan kalau tanpa pajak.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100,
+      "maxDecimals": 4
+    },
     "notes": { "title": "Catatan", "$ref": "#/definitions/block", "description": "Bagian catatan tidak ditampilkan di PDF kalau ini kosong." }
+  },
+  "calculated": {
+    "subtotal": { "title": "Subtotal", "sum": "items.amount" },
+    "tax": { "title": "Jumlah pajak", "percentOf": ["tax_rate", "subtotal"] },
+    "total": { "title": "Total", "add": ["subtotal", "tax"] }
   },
   "definitions": {
     "line": { "type": "string", "pattern": "\\S", "maxLength": 200 },
-    "block": { "type": "string", "pattern": "\\S", "maxLength": 2000, "description": "May contain line breaks." }
+    "block": { "type": "string", "pattern": "\\S", "maxLength": 2000 },
+    "date": { "type": "string", "format": "date" }
   }
 }

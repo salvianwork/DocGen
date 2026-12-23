@@ -8,11 +8,13 @@ import { fillTemplate, InvalidDataError, listTemplates, UnknownTemplateError } f
 
 const builtWebsite = fileURLToPath(new URL('../web/dist/', import.meta.url));
 
-// The website loads nothing from other servers. blob: is the PDF it holds in memory.
+// The website loads nothing from other servers. The "Buka" button opens the PDF from the
+// browser's memory (blob:), where some PDF viewers need inline styles and objects.
 const websitePolicy = [
   "default-src 'self'",
   "img-src 'self' data:",
-  "frame-src blob:",
+  "style-src 'self' 'unsafe-inline'",
+  "frame-src 'none'",
   "object-src 'self' blob:",
   "base-uri 'none'",
   "form-action 'none'",

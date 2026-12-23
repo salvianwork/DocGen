@@ -25,13 +25,13 @@ test('treats special characters as text', async () => {
 });
 
 test('lists every field to fix', async () => {
-  const { total, ...data } = sample;
+  const { due_date, ...data } = sample;
   await assert.rejects(
     fillTemplate('invoice', { ...data, customer_name: ' ', colour: 'red', items: [{ description: 'x' }] }),
     (error) => {
       assert.ok(error instanceof InvalidDataError);
       const fields = error.problems.map((p) => p.field);
-      for (const f of ['total', 'customer_name', 'colour', 'items.0.quantity']) assert.ok(fields.includes(f), f);
+      for (const f of ['due_date', 'customer_name', 'colour', 'items.0.quantity']) assert.ok(fields.includes(f), f);
       return true;
     },
   );
@@ -48,4 +48,31 @@ test('rejects characters that a Word file cannot contain', async () => {
       (error) => error.problems[0].field === 'customer_name',
     );
   }
+});
+
+test('explains wrong dates, numbers and choices', async () => {
+  const codes = async (change) => {
+    try {
+      await fillTemplate('invoice', { ...sample, ...change });
+      return [];
+    } catch (error) {
+      return error.problems.map((p) => `${p.field} ${p.code}`);
+    }
+  };
+  const item = { description: 'x', quantity: 1, unit_price: 1 };
+  assert.deepEqual(await codes({ issue_date: '2027-02-30' }), ['issue_date date']);
+  assert.deepEqual(await codes({ issue_date: '5 January 2027' }), ['issue_date date']);
+  assert.deepEqual(await codes({ currency: 'RUPIAH' }), ['currency enum']);
+  assert.deepEqual(await codes({ tax_rate: 101 }), ['tax_rate maximum']);
+  assert.deepEqual(await codes({ total: 5 }), ['total unknown']);
+  assert.deepEqual(await codes({ items: [{ ...item, quantity: '1' }] }), ['items.0.quantity type']);
+  assert.deepEqual(await codes({ items: [{ ...item, quantity: 0 }] }), ['items.0.quantity exclusiveMinimum']);
+  assert.deepEqual(await codes({ items: [{ ...item, unit_price: 0.00001 }] }), ['items.0.unit_price maxDecimals']);
+});
+
+test('leaves out the tax row without tax', async () => {
+  const { tax_rate, ...untaxed } = sample;
+  assert.ok((await xml(sample)).includes('Tax (11%)'));
+  assert.ok(!(await xml(untaxed)).includes('Tax ('));
+  assert.ok(!(await xml({ ...sample, tax_rate: 0 })).includes('Tax ('));
 });

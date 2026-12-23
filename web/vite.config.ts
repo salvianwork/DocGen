@@ -6,5 +6,9 @@ export default defineConfig({
   // The website's security policy does not allow fonts written into the CSS.
   build: { assetsInlineLimit: 0 },
   // During development the API runs on its own port.
-  server: { proxy: { '/v1': 'http://127.0.0.1:3000' } },
+  server: {
+    // For the code in ../shared.
+    fs: { allow: ['..'] },
+    proxy: { '/v1': 'http://127.0.0.1:3000' },
+  },
 });

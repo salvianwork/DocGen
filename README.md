@@ -73,7 +73,30 @@ Each folder in `templates/` is one document type:
 - `schema.json`: the fields it needs.
 - `sample.json`: made-up data for testing.
 
-The website builds its form from `schema.json`. It supports text fields and lists of text fields. A text field with a `maxLength` above 200 gets a larger box, and `title` changes its label.
+The website builds its form from `schema.json`. A field can be:
+
+| In the schema | In the form | Printed as |
+| --- | --- | --- |
+| `"type": "string"` | Text. A `maxLength` above 200 gives a larger box | As sent |
+| `"format": "date"` | Calendar. The API takes `2027-01-31` | 31 January 2027 |
+| `"enum": [...]` | List of choices. `default` is chosen at first | As sent |
+| `"type": "number"` | Number. `maxDecimals` limits the decimals | 1,250.5 |
+| `"type": "number", "money": true` | Number | With the decimals of the `currency` field |
+| `"type": "array"` | Rows that can be added and removed | A table row each |
+
+`title` sets the label. `locale` sets how the document writes dates and numbers, such as `en-GB` or `id-ID`.
+
+`calculated` adds values that nobody types. They run in the order they are listed, and money is rounded after each one:
+
+```json
+"calculated": {
+  "subtotal": { "title": "Subtotal", "sum": "items.amount" },
+  "tax": { "title": "Tax", "percentOf": ["tax_rate", "subtotal"] },
+  "total": { "title": "Total", "add": ["subtotal", "tax"] }
+}
+```
+
+There is also `"multiply": ["quantity", "unit_price"]`. The website and the API share this code, in `shared/prepare.mjs`.
 
 Placeholders take the formatting they have in Word:
 
@@ -82,8 +105,6 @@ Placeholders take the formatting they have in Word:
 | `{customer_name}` | The value |
 | `{#items}` … `{/items}` | Repeats a table row for each item |
 | `{#notes}` … `{/notes}` | Shown only when `notes` is sent |
-
-Values are printed exactly as sent. DocGen does not calculate totals or format numbers and dates.
 
 Every font used in a template must be in the converter image, otherwise another font replaces it and the layout can shift. Arial, Times New Roman, Courier New and Calibri have replacements of the same width. For Thai text, set the font for complex scripts to Tahoma, which Loma replaces.
 
