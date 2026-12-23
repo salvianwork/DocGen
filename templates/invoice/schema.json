@@ -1,0 +1,43 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Invoice",
+  "description": "All values are text and are printed exactly as sent. DocGen does not calculate totals.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["invoice_number", "issue_date", "due_date", "seller_name", "seller_address", "customer_name", "customer_address", "currency", "items", "subtotal", "tax_label", "tax", "total"],
+  "properties": {
+    "invoice_number": { "$ref": "#/definitions/line" },
+    "issue_date": { "$ref": "#/definitions/line" },
+    "due_date": { "$ref": "#/definitions/line" },
+    "seller_name": { "$ref": "#/definitions/line" },
+    "seller_address": { "$ref": "#/definitions/block" },
+    "customer_name": { "$ref": "#/definitions/line" },
+    "customer_address": { "$ref": "#/definitions/block" },
+    "currency": { "$ref": "#/definitions/line" },
+    "items": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 500,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["description", "quantity", "unit_price", "amount"],
+        "properties": {
+          "description": { "$ref": "#/definitions/block" },
+          "quantity": { "$ref": "#/definitions/line" },
+          "unit_price": { "$ref": "#/definitions/line" },
+          "amount": { "$ref": "#/definitions/line" }
+        }
+      }
+    },
+    "subtotal": { "$ref": "#/definitions/line" },
+    "tax_label": { "$ref": "#/definitions/line" },
+    "tax": { "$ref": "#/definitions/line" },
+    "total": { "$ref": "#/definitions/line" },
+    "notes": { "$ref": "#/definitions/block", "description": "Optional. The Notes section is left out when this is missing." }
+  },
+  "definitions": {
+    "line": { "type": "string", "pattern": "\\S", "maxLength": 200 },
+    "block": { "type": "string", "pattern": "\\S", "maxLength": 2000, "description": "May contain line breaks." }
+  }
+}

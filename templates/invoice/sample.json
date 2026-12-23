@@ -1,0 +1,20 @@
+{
+  "invoice_number": "INV-0001",
+  "issue_date": "5 January 2027",
+  "due_date": "4 February 2027",
+  "seller_name": "Example Studio",
+  "seller_address": "1 Sample Street\nExample City 10000",
+  "customer_name": "Sample Customer Ltd",
+  "customer_address": "99 Placeholder Road\nTest Town 20000",
+  "currency": "USD",
+  "items": [
+    { "description": "Website design", "quantity": "1", "unit_price": "900.00", "amount": "900.00" },
+    { "description": "Document template setup", "quantity": "3", "unit_price": "100.00", "amount": "300.00" },
+    { "description": "Support, per hour", "quantity": "2", "unit_price": "25.00", "amount": "50.00" }
+  ],
+  "subtotal": "1,250.00",
+  "tax_label": "Tax (10%)",
+  "tax": "125.00",
+  "total": "1,375.00",
+  "notes": "Please pay by bank transfer.\nThank you for your business."
+}

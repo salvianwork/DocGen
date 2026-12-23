@@ -1,0 +1,19 @@
+{
+  "name": "docgen",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Fills Word templates with data and returns PDFs",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "generate": "node scripts/generate.mjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "ajv": "8.20.0",
+    "docxtemplater": "3.71.3",
+    "pizzip": "3.3.0"
+  }
+}
