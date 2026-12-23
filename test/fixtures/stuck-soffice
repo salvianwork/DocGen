@@ -1,0 +1,5 @@
+#!/bin/sh
+# Never finishes, and starts a child process as the real soffice does.
+sleep 60 &
+echo $! > "$TMPDIR/child-pid"
+wait

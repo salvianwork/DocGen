@@ -1,0 +1,31 @@
+services:
+  api:
+    build: { context: ., target: api }
+    init: true
+    environment:
+      CONVERTER_URL: http://converter:3001
+    # Only this computer can connect. There are no access keys yet, so do not open it wider.
+    ports: ["127.0.0.1:3000:3000"]
+    networks: [public, internal]
+    depends_on: [converter]
+    restart: unless-stopped
+
+  converter:
+    build: { context: ., target: converter }
+    init: true
+    # No route to the internet, and nothing is written to disk.
+    networks: [internal]
+    read_only: true
+    tmpfs: ["/tmp:size=512m,mode=1777"]
+    environment:
+      HOME: /tmp
+    mem_limit: 1500m
+    pids_limit: 200
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+networks:
+  public:
+  internal:
+    internal: true

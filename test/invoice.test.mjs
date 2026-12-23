@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
-import { readdir, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import PizZip from 'pizzip';
-import { fillTemplate, generatePdf, InvalidDataError } from '../src/generate.mjs';
+import { fillTemplate, InvalidDataError, UnknownTemplateError } from '../src/templates.mjs';
 
 const sample = JSON.parse(await readFile(new URL('../templates/invoice/sample.json', import.meta.url), 'utf8'));
 const xml = async (data) => new PizZip(await fillTemplate('invoice', data)).file('word/document.xml').asText();
@@ -39,13 +38,14 @@ test('lists every field to fix', async () => {
 });
 
 test('rejects template names that are paths', async () => {
-  await assert.rejects(fillTemplate('../invoice', sample), /Invalid template name/);
+  await assert.rejects(fillTemplate('../invoice', sample), UnknownTemplateError);
 });
 
-test('creates PDFs at the same time and leaves no files behind', async () => {
-  const leftovers = async () => (await readdir(tmpdir())).filter((f) => f.startsWith('docgen-'));
-  const before = await leftovers();
-  const pdfs = await Promise.all([generatePdf('invoice', sample), generatePdf('invoice', sample)]);
-  for (const pdf of pdfs) assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
-  assert.deepEqual(await leftovers(), before);
+test('rejects characters that a Word file cannot contain', async () => {
+  for (const bad of ['a\u0000b', 'a\u000Bb', 'a\uD800b']) {
+    await assert.rejects(
+      fillTemplate('invoice', { ...sample, customer_name: bad }),
+      (error) => error.problems[0].field === 'customer_name',
+    );
+  }
 });

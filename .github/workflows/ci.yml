@@ -1,0 +1,32 @@
+name: CI
+on: push
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker compose build
+      - name: Run the tests inside the converter image
+        run: >
+          docker compose run --rm --no-deps
+          -v ./test:/app/test:ro -v ./templates:/app/templates:ro -v ./package.json:/app/package.json:ro
+          converter node --test
+      - run: docker compose up -d --wait
+      - name: Make a PDF with Thai text
+        run: |
+          jq '{template: "invoice", data: (. + {customer_name: "บริษัท ตัวอย่าง จำกัด"})}' templates/invoice/sample.json > request.json
+          curl --fail-with-body --silent --show-error --retry 5 --retry-connrefused \
+            -H 'content-type: application/json' -d @request.json -o invoice.pdf http://127.0.0.1:3000/v1/documents
+          head -c 5 invoice.pdf | grep -q '%PDF-'
+          sudo apt-get install -y -qq poppler-utils > /dev/null
+          pdffonts invoice.pdf | tee fonts.txt
+          grep -q 'Loma-Bold' fonts.txt
+      - name: The converter cannot reach the internet
+        run: |
+          docker compose exec -T converter node -e \
+            "fetch('https://example.com', { signal: AbortSignal.timeout(5000) }).then(() => process.exit(1), () => console.log('blocked'))"
+      - if: failure()
+        run: docker compose logs
