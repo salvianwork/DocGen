@@ -59,7 +59,7 @@ export function App() {
   }
 
   // Each view starts at its top.
-  useEffect(() => window.scrollTo(0, 0), [uploading, selected]);
+  useEffect(() => { window.scrollTo(0, 0); }, [uploading, selected]);
 
   async function refresh(select: string) {
     await load();
