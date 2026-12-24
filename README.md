@@ -50,9 +50,11 @@ DocGen only accepts connections from the same computer. Before you put it online
 | `GET /v1/session` | Whether a login is needed, and whether you are logged in |
 | `POST /v1/session` | Logs in. The body is `{"password": "..."}` |
 | `DELETE /v1/session` | Logs out |
-| `POST /v1/templates/inspect` | The fields in a Word file. The body is `{"docx": "<base64>"}` |
+| `POST /v1/templates/inspect` | The fields in a Word file. The body is `{"docx": "<base64>"}`. Add `"template": "<name>"` to keep the choices saved for that template and mark new fields with `isNew` |
 | `POST /v1/templates` | Saves a template. The body is `{"title": "...", "docx": "<base64>", "fields": [...]}`. `fields` is optional and has the form that `inspect` returns |
 | `GET /v1/templates/{name}/docx` | The Word file |
+| `PUT /v1/templates/{name}/docx` | Replaces the Word file. The body is `{"docx": "<base64>", "fields": [...]}`. `fields` is optional and only used for uploaded templates |
+| `DELETE /v1/templates/{name}/docx` | Goes back to the original Word file of a built-in template |
 | `DELETE /v1/templates/{name}` | Deletes an uploaded template |
 | `POST /v1/documents` | The PDF. The body is `{"template": "invoice", "data": {...}}`, up to 1 MB |
 
@@ -65,6 +67,7 @@ Errors are JSON: `{"error": {"code": "...", "message": "..."}}`.
 | 404 | `unknown_template` | No template has that name |
 | 403 | `built_in` | Built-in templates cannot be deleted |
 | 409 | `title_taken` | Another template has this title |
+| 409 | `no_original` | An uploaded template has no original to go back to |
 | 422 | `invalid_template` | `error.problems` lists what is wrong in the Word file |
 | 422 | `invalid_data` | `error.fields` lists each field to fix |
 | 503 | `busy` | Too many documents at once. Try again after the seconds in `Retry-After` |
@@ -76,9 +79,42 @@ The API fills the template. A separate converter, which has no internet access, 
 
 Choose "Upload template" on the website and pick a `.docx` file of up to 10 MB. DocGen finds the placeholders, suggests a kind for each field, and makes a test PDF before it saves. Placeholder names can have letters, digits, spaces and underscores, and start with a letter.
 
-Uploaded templates print dates and numbers the Indonesian way and have no calculated values. A list inside a list is not supported. Only upload Word files you trust.
+Uploaded templates print dates and numbers the Indonesian way and have no calculated values. A list or a conditional part inside another one is not supported. Only upload Word files you trust.
 
 With Docker, uploads are kept in the `templates` volume. Updates and restarts keep it, but `docker compose down -v` deletes it. Without Docker, they are in `data/`, or in `DOCGEN_DATA_DIR` if you set it.
+
+## Conditional parts
+
+`{#paid}PAID{/paid}` is printed when a rule holds, and `{^paid}NOT PAID{/paid}` when it does not. The Word file only marks the part. The rule is chosen on the website, for example "total more than 5,000,000", and is saved with the template. A part without a rule becomes a checkbox in the form.
+
+A `{#name}` with fields in it can also be a list, so DocGen treats it as one until you choose "Bagian bersyarat". It knows that a part without fields, or with a `{^name}`, is conditional.
+
+A field that is only used in a conditional part is hidden in the form, and not required, while that part is left out. "Kolom dan aturan" changes kinds and rules without opening the document. For the built-in invoice it is called "Aturan tampil", and rules can use calculated values such as the total.
+
+In the API, `fields` describes a part as:
+
+```json
+{ "name": "stamp", "part": true, "rule": { "field": "total", "is": "more", "value": 5000000 } }
+```
+
+| `is` | For |
+| --- | --- |
+| `more`, `atLeast`, `less`, `atMost` | Numbers and dates |
+| `equal`, `notEqual` | Numbers, dates, choices and text |
+| `filled`, `empty` | Every field, without a `value`. For a checkbox: ticked or not |
+
+An empty field only passes `empty` and `notEqual`. A rule can use fields outside lists and conditional parts. A field with `"kind": "choice"` needs `"options": ["...", "..."]`. In the schema, rules are in `conditions`; a field's `shownIn` lists its parts, and `requiredWhenShown` replaces `required` for it.
+
+The website explains all of this in Indonesian under "Panduan" (`web/src/Guide.tsx`). Keep it up to date when a feature changes.
+
+## Edit a template on the website
+
+"Edit template" opens the Word file in an editor on the page. It changes text, fonts, tables, pictures, headers and page setup. "Sisipkan penanda" adds a placeholder at the cursor. Before it saves, DocGen makes a test PDF, and keeps the earlier file if that fails.
+
+- **Uploaded template:** new placeholders become new fields. You choose their kind before saving.
+- **Built-in template:** it can only use the placeholders its form has, and new conditional parts. The edited file is kept with the uploads, so an update of DocGen does not change it. "Kembalikan ke versi asli" goes back to the file that comes with DocGen.
+
+The editor is [docx-editor](https://github.com/eigenpal/docx-editor) (Apache 2.0). It runs in the browser and sends nothing to other servers. Saving replaces the earlier Word file, so download a copy first when you need to keep it.
 
 ## Built-in templates
 
@@ -131,6 +167,7 @@ Placeholders take the formatting they have in Word:
 | `{customer_name}` | The value |
 | `{#items}` … `{/items}` | Repeats a table row for each item |
 | `{#notes}` … `{/notes}` | Shown only when `notes` is sent |
+| `{^notes}` … `{/notes}` | Shown only when `notes` is not sent |
 
 Every font used in a template must be in the converter image, otherwise another font replaces it and the layout can shift. Arial, Times New Roman, Courier New and Calibri have replacements of the same width. For Thai text, set the font for complex scripts to Tahoma, which Loma replaces.
 

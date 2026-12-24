@@ -1,4 +1,11 @@
-import { prepare } from '../../shared/prepare.mjs';
+import { hiddenFields, prepare } from '../../shared/prepare.mjs';
+
+/** For example: total, more, 5000000. The comparisons are in shared/prepare.mjs. */
+export interface Rule {
+  field: string;
+  is: string;
+  value?: unknown;
+}
 
 /** The part of JSON Schema that the form understands. The README lists what a template can use. */
 export interface Schema {
@@ -11,6 +18,11 @@ export interface Schema {
   calculated?: Record<string, { title?: string; hidden?: boolean; if?: string; unless?: string }>;
   items?: Schema;
   definitions?: Record<string, Schema>;
+  /** Decides which parts of the document are printed. */
+  conditions?: Record<string, Rule>;
+  /** The parts of the document that a field belongs to, when it is not used anywhere else. */
+  shownIn?: string[];
+  requiredWhenShown?: boolean;
   enum?: string[];
   default?: unknown;
   format?: string;
@@ -71,7 +83,7 @@ export function fieldsOf(schema: Schema, root: Schema = schema): Field[] {
       label: property.title ?? labelFrom(name),
       kind: kindOf(property),
       hint: raw.description,
-      required: schema.required?.includes(name) ?? false,
+      required: schema.required?.includes(name) || property.requiredWhenShown === true,
       initial: property.default,
       options: property.enum ?? [],
       columns: property.items ? fieldsOf(resolve(property.items, root), root) : [],
@@ -111,7 +123,16 @@ export function withoutBlanks(data: Data): Data {
   );
 }
 
-/** The calculated values for the data so far, as text. */
+/** The names of the fields that this data has no use for. */
+export function hiddenIn(data: Data, schema: Schema): Set<string> {
+  try {
+    return hiddenFields(withoutBlanks(data), schema);
+  } catch {
+    return new Set();
+  }
+}
+
+/** The calculated values for the data so far, as text, and which conditional parts are printed. */
 export function calculate(data: Data, schema: Schema): Data {
   try {
     return prepare(withoutBlanks(data), schema, { locale: LOCALE });

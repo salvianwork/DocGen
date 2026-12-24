@@ -68,7 +68,7 @@ const preview = page.getByRole('region', { name: 'Pratinjau PDF' });
   expect((await readFile(await download.path())).subarray(0, 5).toString()).toBe('%PDF-');
 
   await page.getByLabel('Nama pelanggan').fill('Someone else');
-  await expect(page.getByText('Data sudah berubah.')).toBeVisible();
+  await expect(page.getByText('Data atau template sudah berubah.')).toBeVisible();
   expect(errors).toEqual([]);
 });
 
