@@ -7,6 +7,7 @@ import {
   ApiError, getTemplateFile, inspectTemplate, replaceTemplateFile,
   type FileProblem, type SuggestedField, type Template,
 } from './api';
+import { operandsOf } from './conditions';
 import { fieldsOf, LOCALE } from './schema';
 import { FieldChoices, FileProblems, MAX_BYTES, toBase64 } from './UploadTemplate';
 
@@ -81,7 +82,6 @@ export default function TemplateEditor({ template, onSaved, onCancel, onLoginNee
       if (!bytes) throw new ApiError('Dokumen belum siap. Tunggu sebentar, lalu coba lagi.');
       if (bytes.byteLength > MAX_BYTES) throw new ApiError('Dokumen terlalu besar. Batasnya 10 MB. Coba perkecil gambarnya.');
       const docx = await toBase64(new Blob([bytes]));
-      if (!template.uploaded) return send(docx);
       const fields = await inspectTemplate(docx, template.name);
       const hasNew = fields.some((f) => f.isNew || f.columns?.some((c) => c.isNew));
       if (!hasNew) return send(docx, fields);
@@ -100,9 +100,13 @@ export default function TemplateEditor({ template, onSaved, onCancel, onLoginNee
           onSubmit={(event) => { event.preventDefault(); if (!busy) void attempt(() => send(review.docx, review.fields)); }}
         >
           <h2>Cek kolom baru</h2>
-          <p>Dokumen ini punya penanda baru. Cek jenisnya, lalu simpan.</p>
+          <p>Dokumen ini punya penanda baru. Cek jenis atau aturannya, lalu simpan. <a href="#panduan-kondisi">Lihat panduan</a></p>
           {alert}
-          <FieldChoices fields={review.fields} onChange={(fields) => setReview({ ...review, fields })} />
+          <FieldChoices
+            fields={review.fields}
+            operands={template.uploaded ? undefined : operandsOf(template.schema)}
+            onChange={(fields) => setReview({ ...review, fields })}
+          />
           <div className="row">
             <button type="submit" className="primary" aria-disabled={busy}>
               {busy ? 'Sedang disimpan…' : 'Simpan template'}
@@ -141,7 +145,7 @@ export default function TemplateEditor({ template, onSaved, onCancel, onLoginNee
           Teks dalam kurung kurawal, seperti <code>{'{nama}'}</code>, diganti dengan data saat PDF dibuat.
           {template.uploaded
             ? ' Tulis penanda baru untuk menambah kolom isian.'
-            : ' Template bawaan hanya bisa memakai penanda yang ada di daftar “Sisipkan penanda”.'}
+            : ' Template bawaan hanya bisa memakai penanda yang ada di daftar “Sisipkan penanda”, dan bagian bersyarat.'}
         </p>
         <div className="word">
           {file && (
@@ -170,6 +174,7 @@ function InsertField({ template, onInsert }: { template: Template; onInsert: (te
   return (
     <select aria-label="Sisipkan penanda" value="" onChange={(event) => onInsert(event.target.value)}>
       <option value="" disabled>Sisipkan penanda…</option>
+      <option value="{#nama_bagian}Isi bagian{/nama_bagian}">Bagian bersyarat</option>
       {/* A yes or no shows or hides a part, and prints nothing itself. */}
       {fields.filter((f) => f.kind !== 'list' && f.kind !== 'check').map((f) => option(f.name, f.label))}
       {fields.filter((f) => f.kind === 'list').map((list) => (

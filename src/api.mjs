@@ -54,6 +54,16 @@ const choiceProperties = {
   name: { type: 'string' },
   kind: { enum: KINDS },
   required: { type: 'boolean' },
+  options: {
+    type: 'array', maxItems: 100, uniqueItems: true, items: { type: 'string', pattern: '\\S', maxLength: 200 },
+  },
+};
+// Whether a rule fits its field is checked with the template, in rules.mjs.
+const ruleSchema = {
+  type: 'object',
+  required: ['field', 'is'],
+  additionalProperties: false,
+  properties: { field: { type: 'string' }, is: { type: 'string' }, value: {} },
 };
 const inspectSchema = {
   body: {
@@ -70,6 +80,8 @@ const fieldsSchema = {
     required: ['name'],
     properties: {
       ...choiceProperties,
+      part: { type: 'boolean' },
+      rule: ruleSchema,
       columns: { type: 'array', items: { type: 'object', required: ['name'], properties: choiceProperties } },
     },
   },

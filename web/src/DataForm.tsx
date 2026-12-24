@@ -20,7 +20,7 @@ interface InputProps {
   field: Field;
   value: unknown;
   onChange: (value: unknown) => void;
-  attributes: { id: string; 'aria-invalid'?: true; 'aria-describedby'?: string };
+  attributes: { id: string; 'aria-label'?: string; 'aria-invalid'?: true; 'aria-describedby'?: string };
 }
 
 /** Shows "28.000.000" once the person has finished typing. */
@@ -43,7 +43,7 @@ function NumberInput({ value, onChange, attributes }: InputProps) {
   );
 }
 
-function Input(props: InputProps) {
+export function Input(props: InputProps) {
   const { field, value, onChange, attributes } = props;
   if (field.kind === 'number') return <NumberInput {...props} />;
   const common = {

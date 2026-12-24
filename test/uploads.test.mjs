@@ -59,9 +59,10 @@ test('explains why a file cannot be a template', async () => {
   assert.deepEqual(problemsOf(await docxWith('{a-b}')), ['bad_name']);
   assert.deepEqual(problemsOf(await docxWith('{constructor}')), ['bad_name']);
   assert.deepEqual(problemsOf(await docxWith('{__proto__}')), ['bad_name']);
-  assert.deepEqual(problemsOf(await docxWith('{^a}x{/a}')), ['unsupported']);
   assert.deepEqual(problemsOf(await docxWith('{#a}{#b}{c}{/b}{/a}')), ['nested']);
-  assert.deepEqual(problemsOf(await docxWith('{#a}text{/a}')), ['empty_part']);
+  assert.deepEqual(problemsOf(await docxWith('{#a}{^b}{c}{/b}{/a}')), ['nested']);
+  assert.deepEqual(problemsOf(await docxWith('{b}{#a}{b}{/a}')), ['empty_part']);
+  assert.deepEqual(problemsOf(await docxWith('{^a}{b}{/a}{#b}x{/b}')), ['mixed']);
   assert.deepEqual(problemsOf(await docxWith('{a}{#a}{b}{/a}')), ['mixed']);
   assert.deepEqual(problemsOf(await docxWith('{a}', (z) => z.file('word/vbaProject.bin', 'x'))), ['macros']);
   const bomb = await docxWith('{a}', (z) => z.file('word/big.xml', Buffer.alloc(101 * 1024 * 1024)));

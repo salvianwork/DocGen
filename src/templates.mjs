@@ -2,9 +2,11 @@ import { access, readdir, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Ajv from 'ajv';
-import { hasAtMostDecimals, isDate, prepare } from '../shared/prepare.mjs';
-import { checkPlaceholders, openTemplate } from './inspect.mjs';
-import { describeUpload, folderName, savedChoices, saveFile, saveUpload, suggestFields } from './uploads.mjs';
+import { hasAtMostDecimals, hiddenFields, isDate, prepare } from '../shared/prepare.mjs';
+import { findParts, openTemplate } from './inspect.mjs';
+import {
+  describeParts, describeUpload, folderName, savedChoices, saveFile, saveUpload, suggestFields, suggestParts,
+} from './uploads.mjs';
 
 const builtInDir = fileURLToPath(new URL('../templates/', import.meta.url));
 
@@ -20,7 +22,9 @@ ajv.addKeyword({
   error: { message: 'has too many decimals' },
 });
 // These describe how to print and calculate. They do not check anything.
-for (const keyword of ['locale', 'currency', 'money', 'hideZero', 'calculated']) ajv.addKeyword(keyword);
+for (const keyword of [
+  'locale', 'currency', 'money', 'hideZero', 'calculated', 'conditions', 'shownIn', 'requiredWhenShown',
+]) ajv.addKeyword(keyword);
 
 export class UnknownTemplateError extends Error {
   constructor(name) {
@@ -97,7 +101,18 @@ function check(schema, data) {
   const validate = ajv.compile(schema);
   // Schemas are read again for every document. Without this, Ajv would keep them all.
   ajv.removeSchema(schema);
-  if (!validate(data)) throw new InvalidDataError(validate.errors.map(describe));
+  const errors = validate(data) ? [] : validate.errors;
+  const problems = errors.map(describe);
+  // Which fields are needed depends on the data, which can only be read when its types are right.
+  if (!errors.some((error) => error.keyword === 'type')) {
+    const hidden = hiddenFields(data, schema);
+    for (const [name, property] of Object.entries(schema.properties)) {
+      if (property.requiredWhenShown && !hidden.has(name) && !Object.hasOwn(data, name)) {
+        problems.push({ field: name, code: 'required', message: 'is required' });
+      }
+    }
+  }
+  if (problems.length) throw new InvalidDataError(problems);
   const forbidden = findForbiddenText(data);
   if (forbidden.length) throw new InvalidDataError(forbidden);
 }
@@ -146,13 +161,28 @@ export function createTemplates({ uploadsDir } = {}) {
     await isEdited(template) ? editedFile(template) : path.join(template.folder, 'template.docx'),
   );
 
+  // The conditions that were added to a built-in template are kept next to its edited Word file.
+  const partsFile = ({ name }) => path.join(uploadsDir, '.edited', `${name}.parts.json`);
+  const readParts = (template) => readFile(partsFile(template), 'utf8').then(JSON.parse, (error) => {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  });
+
+  /** The fields and the sample data, with the parts that were added to a built-in template. */
+  async function describeTemplate(template) {
+    const [schema, sample, edited] = await Promise.all([
+      readText(template, 'schema.json'),
+      readText(template, 'sample.json'),
+      isEdited(template),
+    ]);
+    if (!edited) return { schema, sample, edited };
+    const parts = await readParts(template);
+    return { ...describeParts(schema, sample, parts.map((p) => p.name), parts), edited };
+  }
+
   async function list() {
     return Promise.all((await all()).map(async (template) => {
-      const [schema, sample, edited] = await Promise.all([
-        readText(template, 'schema.json'),
-        readText(template, 'sample.json'),
-        isEdited(template),
-      ]);
+      const { schema, sample, edited } = await describeTemplate(template);
       return { name: template.name, title: schema.title, uploaded: template.uploaded, edited, schema, sample };
     }));
   }
@@ -164,7 +194,7 @@ export function createTemplates({ uploadsDir } = {}) {
     /** Checks the data, calculates what the template needs, and puts it all into the Word file. */
     async fill(name, data) {
       const template = await find(name);
-      const [docx, schema] = await Promise.all([readDocx(template), readText(template, 'schema.json')]);
+      const [docx, { schema }] = await Promise.all([readDocx(template), describeTemplate(template)]);
       return fillIn(docx, schema, data);
     },
 
@@ -181,15 +211,22 @@ export function createTemplates({ uploadsDir } = {}) {
       return name;
     },
 
-    /** The fields in a Word file. With `name`, they keep the choices saved for that template. */
+    /**
+     * The fields in a Word file. With `name`, they keep the choices saved for that template.
+     * A built-in template has its own fields, so for that one these are only the parts with a condition.
+     */
     async inspect(docx, name) {
       if (name === undefined) return suggestFields(docx);
-      return suggestFields(docx, savedChoices(await readText(await find(name), 'schema.json')));
+      const template = await find(name);
+      const schema = await readText(template, 'schema.json');
+      if (template.uploaded) return suggestFields(docx, savedChoices(schema));
+      return suggestParts(findParts(docx, schema), await isEdited(template) ? await readParts(template) : []);
     },
 
     /**
      * Replaces the Word file of a template. An uploaded one gets the fields that are now in it.
-     * A built-in one keeps its own, because its form and calculations depend on them.
+     * A built-in one keeps its own, because its form and calculations depend on them, and can
+     * only get parts with a condition.
      */
     async replaceDocx(name, { docx, fields }, tryOut) {
       const template = await find(name);
@@ -199,8 +236,12 @@ export function createTemplates({ uploadsDir } = {}) {
         await tryOut(fillIn(docx, upload.schema, upload.sample));
         await saveUpload(uploadsDir, name, upload);
       } else {
-        checkPlaceholders(docx, schema);
-        await tryOut(fillIn(docx, schema, await readText(template, 'sample.json')));
+        const names = findParts(docx, schema);
+        const chosen = fields ?? (await isEdited(template) ? await readParts(template) : []);
+        const parts = names.map((name) => ({ name, rule: chosen.find((c) => c.name === name)?.rule }));
+        const described = describeParts(schema, await readText(template, 'sample.json'), names, parts);
+        await tryOut(fillIn(docx, described.schema, described.sample));
+        await saveFile(partsFile(template), JSON.stringify(parts, null, 2));
         await saveFile(editedFile(template), docx);
       }
     },
@@ -210,6 +251,7 @@ export function createTemplates({ uploadsDir } = {}) {
       const template = await find(name);
       if (template.uploaded) throw new NoOriginalError();
       await rm(editedFile(template), { force: true });
+      await rm(partsFile(template), { force: true });
     },
 
     async remove(name) {

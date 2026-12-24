@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { inspectTemplate } from './inspect.mjs';
+import { inspectTemplate, TemplateFileError } from './inspect.mjs';
+import { showParts, withParts } from './rules.mjs';
 
-export const KINDS = ['line', 'block', 'date', 'number'];
+export const KINDS = ['line', 'block', 'date', 'number', 'choice'];
 
 const PROPERTIES = {
   line: { type: 'string', pattern: '\\S', maxLength: 200 },
@@ -32,76 +33,132 @@ function guessKind(name) {
 export function savedChoices(schema) {
   const kindOf = (property) => {
     if (property.type === 'number') return 'number';
+    if (property.enum) return 'choice';
     if (property.format === 'date') return 'date';
     return property.maxLength > PROPERTIES.line.maxLength ? 'block' : 'line';
   };
-  return Object.entries(schema.properties).map(([name, property]) => ({
-    name,
-    required: schema.required.includes(name),
-    ...(property.items ? { columns: savedChoices(property.items) } : { kind: kindOf(property) }),
-  }));
+  const fields = Object.entries(schema.properties).map(([name, property]) => {
+    if (property.type === 'boolean') return { name, part: true };
+    return {
+      name,
+      required: schema.required.includes(name) || property.requiredWhenShown === true,
+      ...(property.items
+        ? { columns: savedChoices(property.items) }
+        : { kind: kindOf(property), ...(property.enum && { options: property.enum }) }),
+    };
+  });
+  return [...fields, ...savedRules(schema)];
+}
+
+const savedRules = (schema) =>
+  Object.entries(schema.conditions ?? {}).map(([name, rule]) => ({ name, part: true, rule }));
+
+const partNames = (choices = []) => choices.filter((c) => c.part).map((c) => c.name);
+
+/** Parts of a document that need a condition. `saved` has the earlier choices. */
+export function suggestParts(names, saved) {
+  return names.map((name) => {
+    const choice = saved.find((c) => c.name === name);
+    return {
+      name,
+      label: label(name),
+      part: true,
+      canBeList: false,
+      ...(choice?.rule && { rule: choice.rule }),
+      ...(!choice && { isNew: true }),
+    };
+  });
 }
 
 /** The fields in the document. `saved` has earlier choices; fields without one are marked `isNew`. */
 export function suggestFields(docx, saved) {
+  const found = inspectTemplate(docx, partNames(saved));
+  const canDecide = (rule) => found.some((f) => f.name === rule.field && !f.part && !f.columns && !f.shownIn);
   const suggest = (field, choices) => {
-    const choice = choices?.find((c) => c.name === field.name && Boolean(c.columns) === Boolean(field.columns));
+    const choice = choices?.find((c) => c.name === field.name
+      && Boolean(c.columns) === Boolean(field.columns) && Boolean(c.part) === Boolean(field.part));
+    if (field.part) {
+      // The field that a rule looked at can be gone from the document.
+      const lost = choice?.rule && !canDecide(choice.rule);
+      const [part] = suggestParts([field.name], choice && !lost ? [choice] : []);
+      return { ...part, canBeList: field.canBeList, isNew: Boolean(choices && part.isNew) };
+    }
     return {
       name: field.name,
       label: label(field.name),
       required: choice?.required ?? field.required,
       ...(choices && !choice && { isNew: true }),
+      ...(field.shownIn && { shownIn: field.shownIn }),
       ...(field.columns
         ? { columns: field.columns.map((column) => suggest(column, choices && (choice?.columns ?? []))) }
-        : { kind: choice?.kind ?? guessKind(field.name) }),
+        : { kind: choice?.kind ?? guessKind(field.name), ...(choice?.options && { options: choice.options }) }),
     };
   };
-  return inspectTemplate(docx).map((field) => suggest(field, saved));
+  return found.map((field) => suggest(field, saved));
 }
 
-/** Uses the fields found in the document. Only their kind and `required` come from the request. */
+/** Uses the fields found in the document. Only the choices about them come from the request. */
 function applyChoices(found, chosen = []) {
   return found.map((field) => {
     const choice = chosen.find((c) => c.name === field.name);
+    if (field.part) return { ...field, rule: choice?.rule };
     if (field.columns) return { ...field, columns: applyChoices(field.columns, choice?.columns) };
-    return {
-      ...field,
-      kind: choice?.kind ?? guessKind(field.name),
-      required: choice?.required ?? field.required,
-    };
+    const kind = choice?.kind ?? guessKind(field.name);
+    if (kind === 'choice' && !choice.options?.length) {
+      throw new TemplateFileError([{ code: 'no_options', text: field.name }]);
+    }
+    return { ...field, kind, options: choice?.options, required: choice?.required ?? field.required };
   });
+}
+
+function propertyOf(field) {
+  const title = label(field.name);
+  if (field.part) return { title, type: 'boolean' };
+  if (field.columns) return { title, type: 'array', minItems: 1, maxItems: 500, items: objectSchema(field.columns) };
+  return {
+    title,
+    ...(field.kind === 'choice' ? { type: 'string', enum: field.options } : PROPERTIES[field.kind]),
+    ...(field.shownIn && { shownIn: field.shownIn, ...(field.required && { requiredWhenShown: true }) }),
+  };
 }
 
 function objectSchema(fields) {
   return {
     type: 'object',
     additionalProperties: false,
-    required: fields.filter((f) => f.required).map((f) => f.name),
-    properties: Object.fromEntries(fields.map((f) => [f.name, {
-      title: label(f.name),
-      ...(f.columns
-        ? { type: 'array', minItems: 1, maxItems: 500, items: objectSchema(f.columns) }
-        : PROPERTIES[f.kind]),
-    }])),
+    required: fields.filter((f) => f.required && !f.shownIn).map((f) => f.name),
+    // A part with a rule is decided by DocGen, so nobody fills it in.
+    properties: Object.fromEntries(fields.filter((f) => !f.rule).map((f) => [f.name, propertyOf(f)])),
   };
 }
 
 function sampleData(fields) {
   const value = (f) => {
+    if (f.part) return true;
     if (f.columns) return [sampleData(f.columns), sampleData(f.columns)];
     if (f.kind === 'date') return '2027-01-05';
     if (f.kind === 'number') return 1000;
+    if (f.kind === 'choice') return f.options[0];
     return `Contoh ${label(f.name).toLowerCase()}`;
   };
-  return Object.fromEntries(fields.map((f) => [f.name, value(f)]));
+  return Object.fromEntries(fields.filter((f) => !f.rule).map((f) => [f.name, value(f)]));
 }
 
 export function describeUpload(title, docx, chosen) {
-  const fields = applyChoices(inspectTemplate(docx), chosen);
-  return {
-    schema: { title, locale: 'id-ID', currency: 'IDR', ...objectSchema(fields) },
-    sample: sampleData(fields),
-  };
+  const fields = applyChoices(inspectTemplate(docx, partNames(chosen)), chosen);
+  const schema = withParts({ title, locale: 'id-ID', currency: 'IDR', ...objectSchema(fields) }, fields.filter((f) => f.part));
+  return { schema, sample: showParts(sampleData(fields), schema) };
+}
+
+/** A built-in template with the parts that someone added to its Word file. */
+export function describeParts(base, sample, names, chosen = []) {
+  const parts = names.map((name) => ({ name, part: true, rule: chosen.find((c) => c.name === name)?.rule }));
+  const checkboxes = parts.filter((p) => !p.rule);
+  const schema = withParts({
+    ...base,
+    properties: { ...base.properties, ...Object.fromEntries(checkboxes.map((p) => [p.name, propertyOf(p)])) },
+  }, parts);
+  return { schema, sample: showParts({ ...sample, ...sampleData(checkboxes) }, schema) };
 }
 
 /** "Surat Kerja (2027)" becomes "surat-kerja-2027", or "surat-kerja-2027-2" when that is taken. */

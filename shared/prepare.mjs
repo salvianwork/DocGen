@@ -43,9 +43,53 @@ function toText({ units, scale }) {
   return scale ? `${digits.slice(0, -scale)}.${digits.slice(-scale)}` : digits;
 }
 
-function resolve(schema, root) {
+export function resolve(schema, root) {
   const name = schema.$ref?.replace('#/definitions/', '');
   return name ? { ...root.definitions[name], ...schema } : schema;
+}
+
+/** What a condition can check, for each kind of field. */
+export const COMPARISONS = {
+  number: ['more', 'atLeast', 'less', 'atMost', 'equal', 'notEqual', 'filled', 'empty'],
+  date: ['more', 'atLeast', 'less', 'atMost', 'equal', 'notEqual', 'filled', 'empty'],
+  choice: ['equal', 'notEqual', 'filled', 'empty'],
+  text: ['equal', 'notEqual', 'filled', 'empty'],
+  check: ['filled', 'empty'],
+};
+
+const plainText = (value) => String(value ?? '').trim().toLowerCase();
+
+/** Below, at or above 0, like a sort function. Gives undefined when there is nothing to compare. */
+function compare(value, decimal, expected) {
+  if (typeof expected === 'number') {
+    const limit = toDecimal(expected);
+    if (!decimal || !limit) return undefined;
+    const scale = Math.max(decimal.scale, limit.scale);
+    const difference = round(decimal, scale).units - round(limit, scale).units;
+    return difference === 0n ? 0 : difference < 0n ? -1 : 1;
+  }
+  const [a, b] = [plainText(value), plainText(expected)];
+  if (!a) return undefined;
+  // Dates are written as 2027-01-31, so their text sorts the same way.
+  return a === b ? 0 : a < b ? -1 : 1;
+}
+
+/** Whether a rule holds. An empty field only passes "empty" and "notEqual". */
+function holds({ is, value: expected }, value, decimal) {
+  const filled = Boolean(decimal) || value === true || (typeof value === 'string' && value.trim() !== '');
+  if (is === 'filled') return filled;
+  if (is === 'empty') return !filled;
+  const order = compare(value, decimal, expected);
+  if (is === 'notEqual') return order !== 0;
+  if (order === undefined) return false;
+  switch (is) {
+    case 'equal': return order === 0;
+    case 'more': return order > 0;
+    case 'atLeast': return order >= 0;
+    case 'less': return order < 0;
+    case 'atMost': return order <= 0;
+    default: throw new Error(`Unknown comparison: ${is}`);
+  }
 }
 
 const OPERATIONS = {
@@ -139,7 +183,24 @@ export function prepare(data, schema, { locale = schema.locale ?? 'en-GB' } = {}
     return { printed, values };
   }
 
-  return walk(data, schema).printed;
+  const { printed, values } = walk(data, schema);
+  // Each condition decides whether its {#name} or {^name} part is printed.
+  for (const [name, rule] of Object.entries(schema.conditions ?? {})) {
+    printed[name] = holds(rule, data[rule.field], values[rule.field]);
+  }
+  return printed;
+}
+
+/**
+ * The fields that are only used in parts of the document that this data leaves out.
+ * `shownIn` lists those parts: "paid" for {#paid}, and "^paid" for {^paid}.
+ */
+export function hiddenFields(data, schema) {
+  const dependent = Object.entries(schema.properties).filter(([, property]) => property.shownIn);
+  if (!dependent.length) return new Set();
+  const printed = prepare(data, schema);
+  const isPrinted = (part) => (part.startsWith('^') ? !printed[part.slice(1)] : Boolean(printed[part]));
+  return new Set(dependent.filter(([, { shownIn }]) => !shownIn.some(isPrinted)).map(([name]) => name));
 }
 
 /** Whether the text is a real date, written as 2027-01-31. */

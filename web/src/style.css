@@ -15,7 +15,7 @@ fieldset { border: 0; }
 
 header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; padding: 14px 24px; background: var(--accent); }
 h1 { font-size: 24px; line-height: 1.2; font-weight: 600; }
-header button { margin-left: auto; }
+header nav { margin-left: auto; }
 h2 { margin: 0; font-size: 28px; line-height: 1.2; }
 [hidden] { display: none; }
 .login { display: grid; place-items: center; min-height: 70vh; padding: 24px 16px; }
@@ -50,6 +50,31 @@ code { font: 14px/1.5 ui-monospace, Consolas, monospace; overflow-wrap: anywhere
 .choices .choices { margin: 8px 0 0 20px; }
 .choice { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 150px) auto; align-items: center; gap: 12px; }
 .choice label { margin: 0; overflow-wrap: anywhere; }
+.choice .options, .choice > .hint { grid-column: 1 / -1; }
+.choices .options { padding: 4px 0 4px 16px; border-left: 4px solid var(--accent); }
+.choices select[aria-label^="Jenis bagian"] { margin: 6px 0; }
+.rule { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; padding: 8px 0 8px 16px; border-left: 4px solid var(--accent); }
+.rule label { flex-basis: 100%; margin: 0; }
+.rule select, .rule input { flex: 1 1 140px; width: auto; }
+.parts { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); }
+.parts ul { list-style: none; }
+.parts li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; padding: 4px 0; }
+
+.guide { display: grid; grid-template-columns: 230px minmax(0, 720px); gap: 24px 56px; padding: 32px 24px 80px; }
+.guide nav { position: sticky; top: 24px; align-self: start; }
+.guide nav ul { list-style: none; }
+.guide nav a { display: block; padding: 7px 0; font-weight: 400; }
+.guide section { margin-top: 48px; scroll-margin-top: 16px; }
+.guide h2 { margin-bottom: 12px; font-size: 26px; }
+.guide h3 { margin-top: 24px; }
+.guide article p, .guide article ul, .guide article ol { margin: 0 0 12px; }
+.guide article ul, .guide article ol { padding-left: 22px; }
+.guide li { margin-bottom: 6px; }
+.guide code { padding: 1px 5px; background: #f0f0ec; border-radius: 3px; }
+.guide pre { margin: 0 0 16px; padding: 14px 16px; overflow-x: auto; background: #f0f0ec; border-radius: 4px; }
+.guide pre code { padding: 0; background: none; overflow-wrap: normal; }
+.guide table { width: 100%; margin: 0 0 16px; border-collapse: collapse; }
+.guide th, .guide td { padding: 9px 12px 9px 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
 .check { display: flex; align-items: center; gap: 6px; min-height: 44px; font-weight: 400; }
 .check input { width: 20px; min-height: 20px; }
 
@@ -127,6 +152,8 @@ output { display: flex; align-items: center; min-height: 44px; padding: 9px 12px
   form { padding-inline: 16px; }
   .submit { margin-inline: -16px; padding-inline: 16px; }
   header { padding-inline: 16px; }
+  .guide { grid-template-columns: minmax(0, 1fr); padding-inline: 16px; }
+  .guide nav { position: static; }
   .preview { position: static; height: auto; min-height: 60vh; }
   .pages { overflow: visible; padding: 8px 16px; }
   .actions p { flex-basis: 100%; }

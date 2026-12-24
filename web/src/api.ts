@@ -1,4 +1,4 @@
-import type { Data, Schema } from './schema';
+import type { Data, Rule, Schema } from './schema';
 
 export interface Template {
   name: string;
@@ -23,12 +23,21 @@ export interface FileProblem {
   text: string;
 }
 
-/** A field found in a Word file. A list has columns and no kind. */
+/** A field found in a Word file. A list has columns and no kind. A part only has a rule. */
 export interface SuggestedField {
   name: string;
   label: string;
-  required: boolean;
+  required?: boolean;
   kind?: string;
+  /** For a choice. */
+  options?: string[];
+  /** Something that is printed only when its rule holds, or its checkbox is ticked. */
+  part?: boolean;
+  /** Could also be a list, because it has fields in it. */
+  canBeList?: boolean;
+  rule?: Rule;
+  /** The parts it belongs to, when it is not used anywhere else. "^paid" is the part for "not paid". */
+  shownIn?: string[];
   /** Not in the saved template yet. */
   isNew?: boolean;
   columns?: SuggestedField[];
@@ -92,8 +101,10 @@ const FILE_PROBLEMS: Record<string, string> = {
   no_fields: 'Belum ada penanda di dokumen. Tulis misalnya {nama} di bagian yang isinya berubah.',
   bad_name: 'nama penanda hanya boleh berisi huruf, angka, spasi, dan garis bawah, dan diawali huruf.',
   unsupported: 'jenis penanda ini tidak didukung.',
-  nested: 'daftar di dalam daftar tidak didukung.',
-  empty_part: 'bagian ini tidak berisi penanda.',
+  nested: 'daftar atau bagian bersyarat tidak bisa ditulis di dalam daftar atau bagian lain.',
+  empty_part: 'daftar ini tidak punya kolom sendiri, karena semua penandanya juga dipakai di luar daftar.',
+  bad_rule: 'aturan bagian ini belum lengkap, atau tidak cocok dengan kolom yang dipilih.',
+  no_options: 'isi dulu pilihannya, satu di setiap baris.',
   unknown_field: 'penanda ini tidak ada di form template bawaan, atau ditulis di luar daftarnya.',
   mixed: 'nama ini dipakai untuk dua hal yang berbeda. Beri nama lain untuk salah satunya.',
   not_convertible: 'File tidak bisa diubah menjadi PDF. Coba simpan ulang di Word.',
@@ -154,8 +165,9 @@ export async function inspectTemplate(docx: string, template?: string): Promise<
   return (await response.json() as { fields: SuggestedField[] }).fields;
 }
 
-const choices = (list: SuggestedField[]): unknown[] => list.map(({ name, kind, required, columns }) =>
-  ({ name, kind, required, columns: columns && choices(columns) }));
+const choices = (list: SuggestedField[]): unknown[] => list.map(({ name, kind, required, options, part, rule, columns }) => (part
+  ? { name, part, rule }
+  : { name, kind, required, options: kind === 'choice' ? options : undefined, columns: columns && choices(columns) }));
 
 /** Returns the name of the new template. */
 export async function saveTemplate(title: string, docx: string, fields: SuggestedField[]): Promise<string> {

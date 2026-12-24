@@ -19,7 +19,7 @@ jobs:
       - name: Run the tests inside the converter image
         run: >
           docker compose run --rm --no-deps
-          -v ./test:/app/test:ro -v ./templates:/app/templates:ro -v ./package.json:/app/package.json:ro
+          -v ./test:/app/test:ro -v ./templates:/app/templates:ro -v ./web/public:/app/web/public:ro -v ./package.json:/app/package.json:ro
           converter node --test test/*.test.mjs
       - run: docker compose up -d --wait
       - name: Make a PDF with Thai text
